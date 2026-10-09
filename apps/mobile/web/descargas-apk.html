@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1C9CE9" />
+    <meta name="description" content="Descargá Sui para Android y cultivá tu vida universitaria." />
+    <title>Descargá Sui</title>
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preload" href="/fonts/Poppins-Medium.ttf" as="font" type="font/ttf" crossorigin />
+    <style>
+      @font-face {
+        font-family: 'Poppins';
+        src: url('/fonts/Poppins-Medium.ttf') format('truetype');
+        font-style: normal;
+        font-weight: 500;
+        font-display: swap;
+      }
+
+      @font-face {
+        font-family: 'Poppins';
+        src: url('/fonts/Poppins-SemiBold.ttf') format('truetype');
+        font-style: normal;
+        font-weight: 600;
+        font-display: swap;
+      }
+
+      @font-face {
+        font-family: 'Poppins';
+        src: url('/fonts/Poppins-Bold.ttf') format('truetype');
+        font-style: normal;
+        font-weight: 700;
+        font-display: swap;
+      }
+
+      @font-face {
+        font-family: 'Fredoka One';
+        src: url('/fonts/FredokaOne-Regular.ttf') format('truetype');
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+      }
+
+      :root {
+        color-scheme: light;
+        font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        background: #0b132b;
+        color: #fff;
+        --poster: #1c9ce9;
+        --garden: #0b132b;
+        --ink: #0b132b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        min-width: 320px;
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        min-height: 100vh;
+        min-height: 100svh;
+        background: var(--garden);
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      a:focus-visible {
+        outline: 3px solid #fff;
+        outline-offset: 5px;
+      }
+
+      .scene {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        min-height: 100svh;
+      }
+
+      /* Póster: bloque azul que replica la pieza de difusión de Sui. */
+      /* Reparto 78/22 como en la pieza de difusión: el azul domina y la franja
+         de flores cierra el poster. Se fija en porcentajes en vez de flex:1
+         para que la franja no encoga si la ventana es muy alta. */
+      .poster {
+        position: relative;
+        display: grid;
+        /* `svh` y no `78%`: el contenedor flex tiene altura indefinida (sólo
+           min-height), así que un flex-basis en porcentaje no resuelve y el
+           bloque se encoge al contenido. */
+        flex: 0 0 78svh;
+        justify-items: center;
+        align-content: center;
+        gap: 2rem;
+        overflow: hidden;
+        padding: max(3rem, env(safe-area-inset-top)) 1.25rem 2rem;
+        background:
+          radial-gradient(ellipse 40rem 30rem at 18% 4%, rgb(255 255 255 / 12%), transparent 70%),
+          radial-gradient(ellipse 34rem 26rem at 88% 96%, rgb(11 19 43 / 16%), transparent 72%),
+          var(--poster);
+      }
+
+      .logo {
+        display: block;
+        width: min(13rem, 50vw);
+        height: auto;
+        filter: brightness(0) invert(1);
+      }
+
+      .headline {
+        margin: 0;
+        font-family: 'Fredoka One', 'Poppins', ui-rounded, system-ui, sans-serif;
+        font-size: clamp(3rem, 16.5vw, 7rem);
+        line-height: 1.02;
+        text-align: center;
+        text-wrap: balance;
+      }
+
+      .tagline {
+        margin: 0;
+        font-size: clamp(1.125rem, 5.6vw, 2rem);
+        font-weight: 600;
+        line-height: 1.25;
+        text-align: center;
+        text-wrap: balance;
+      }
+
+      .cta {
+        display: inline-flex;
+        min-height: 5rem;
+        min-width: min(19rem, 82vw);
+        align-items: center;
+        justify-content: center;
+        gap: 0.75rem;
+        margin-top: 0.5rem;
+        padding: 1.25rem 3rem;
+        border-radius: 999px;
+        background: #fff;
+        color: var(--ink);
+        font-size: clamp(1.35rem, 5.4vw, 1.85rem);
+        font-weight: 700;
+        line-height: 1.1;
+        box-shadow: 0 14px 34px rgb(11 19 43 / 22%);
+        transition:
+          transform 180ms ease-out,
+          box-shadow 180ms ease-out;
+      }
+
+      a.cta:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 20px 42px rgb(11 19 43 / 28%);
+      }
+
+      a.cta:active {
+        transform: translateY(0);
+      }
+
+      /* Sin APK todavía: mismo puerto visual, pero no engaña con un enlace muerto. */
+      .cta[aria-disabled='true'] {
+        cursor: default;
+        opacity: 0.72;
+        box-shadow: none;
+      }
+
+      .cta-icon {
+        width: 1.5rem;
+        height: 1.5rem;
+        flex: 0 0 auto;
+      }
+
+      .meta {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.4rem 0.85rem;
+        max-width: 34rem;
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 500;
+        line-height: 1.5;
+        text-align: center;
+        color: rgb(255 255 255 / 88%);
+      }
+
+      .meta code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.8125rem;
+      }
+
+      .secondary {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem 1.5rem;
+        margin: 0.75rem 0 0;
+        font-size: 0.9375rem;
+        font-weight: 500;
+      }
+
+      .secondary a {
+        border-bottom: 1px solid rgb(255 255 255 / 45%);
+        padding-bottom: 2px;
+        transition: border-color 180ms ease-out;
+      }
+
+      .secondary a:hover {
+        border-color: #fff;
+      }
+
+      .garden {
+        display: grid;
+        place-items: end center;
+        flex: 1;
+        min-height: 7rem;
+        overflow: hidden;
+        background: var(--garden);
+      }
+
+      /* `meet`: las flores se anclan al borde inferior y los tallos se salen de la
+         franja, igual que en la pieza original. */
+      .garden svg {
+        /* El alto sigue a la proporción del viewBox; así las flores no
+           quedan diminutas en pantallas anchas como la del póster. */
+        width: min(100%, 50rem);
+        height: auto;
+        color: #2f7fd1;
+      }
+
+      #root {
+        display: none !important;
+      }
+
+      ::selection {
+        background: #0b132b;
+        color: #fff;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="scene" aria-label="Descarga de Sui para Android">
+      <div class="poster">
+        <img class="logo" src="/brand/sui-isologo.png" alt="Sui" width="1024" height="745" />
+
+        <h1 class="headline">Sui ya está aquí</h1>
+        <p class="tagline">Cultiva tu vida universitaria</p>
+
+        <!-- El botón y los metadatos los inyecta scripts/prepare-web-hosting.mjs:
+             sin APK en dist/ se renderiza un control deshabilitado en vez de un
+             enlace que leadinge a un 404. -->
+        __APK_CTA__
+
+        <p class="meta">__APK_META__</p>
+
+        <nav class="secondary" aria-label="Otros enlaces de Sui">
+          <a href="/app/">Probar en el navegador</a>
+          <a href="https://www.instagram.com/sui.app/" target="_blank" rel="noopener noreferrer"
+            >Instagram</a
+          >
+        </nav>
+      </div>
+
+      <div class="garden" aria-hidden="true">
+        <svg viewBox="0 0 900 260" preserveAspectRatio="xMidYMax meet" role="presentation">
+          <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+            <!-- Tallos: suben desde el borde inferior hacia cada flor. -->
+            <path d="M300 268C302 214 292 176 268 138" />
+            <path d="M470 268C468 208 470 168 478 120" />
+            <path d="M640 268C638 216 626 178 600 146" />
+            <path d="M382 268C392 236 404 212 424 196" />
+            <!-- Hojas. -->
+            <path d="M330 216c-16-4-28-16-32-30 16-2 30 8 34 22" />
+            <path d="M500 208c14-8 22-22 22-38-16 4-24 20-22 34" />
+            <path d="M592 218c-14-6-24-18-26-32 15 0 27 10 30 24" />
+          </g>
+          <!-- Flores de cinco pétalos, dibujadas a mano al estilo del póster. -->
+          <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+            <g transform="translate(266 108) rotate(-14)">
+              <path d="M0 -8C8 -20 6 -38-6 -36-16 -34-16 -16 0 -8Z" />
+              <path d="M0 -8C8 -20 6 -38-6 -36-16 -34-16 -16 0 -8Z" transform="rotate(72)" />
+              <path d="M0 -8C8 -20 6 -38-6 -36-16 -34-16 -16 0 -8Z" transform="rotate(144)" />
+              <path d="M0 -8C8 -20 6 -38-6 -36-16 -34-16 -16 0 -8Z" transform="rotate(216)" />
+              <path d="M0 -8C8 -20 6 -38-6 -36-16 -34-16 -16 0 -8Z" transform="rotate(288)" />
+              <circle r="9" />
+            </g>
+            <g transform="translate(482 88) rotate(8)">
+              <path d="M0 -10C10 -24 8 -44-7 -42-19 -40-19 -18 0 -10Z" />
+              <path d="M0 -10C10 -24 8 -44-7 -42-19 -40-19 -18 0 -10Z" transform="rotate(72)" />
+              <path d="M0 -10C10 -24 8 -44-7 -42-19 -40-19 -18 0 -10Z" transform="rotate(144)" />
+              <path d="M0 -10C10 -24 8 -44-7 -42-19 -40-19 -18 0 -10Z" transform="rotate(216)" />
+              <path d="M0 -10C10 -24 8 -44-7 -42-19 -40-19 -18 0 -10Z" transform="rotate(288)" />
+              <circle r="11" />
+            </g>
+            <g transform="translate(598 116) rotate(-6)">
+              <path d="M0 -9C9 -22 7 -40-6 -38-18 -36-18 -17 0 -9Z" />
+              <path d="M0 -9C9 -22 7 -40-6 -38-18 -36-18 -17 0 -9Z" transform="rotate(72)" />
+              <path d="M0 -9C9 -22 7 -40-6 -38-18 -36-18 -17 0 -9Z" transform="rotate(144)" />
+              <path d="M0 -9C9 -22 7 -40-6 -38-18 -36-18 -17 0 -9Z" transform="rotate(216)" />
+              <path d="M0 -9C9 -22 7 -40-6 -38-18 -36-18 -17 0 -9Z" transform="rotate(288)" />
+              <circle r="10" />
+            </g>
+            <g transform="translate(436 182) rotate(20)">
+              <path d="M0 -7C7 -18 5 -34-5 -32-15 -30-15 -15 0 -7Z" />
+              <path d="M0 -7C7 -18 5 -34-5 -32-15 -30-15 -15 0 -7Z" transform="rotate(72)" />
+              <path d="M0 -7C7 -18 5 -34-5 -32-15 -30-15 -15 0 -7Z" transform="rotate(144)" />
+              <path d="M0 -7C7 -18 5 -34-5 -32-15 -30-15 -15 0 -7Z" transform="rotate(216)" />
+              <path d="M0 -7C7 -18 5 -34-5 -32-15 -30-15 -15 0 -7Z" transform="rotate(288)" />
+              <circle r="8" />
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      <div id="root" aria-hidden="true"></div>
+    </main>
+  </body>
+</html>

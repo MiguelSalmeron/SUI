@@ -28,6 +28,10 @@
       "extends": "staging",
       "channel": "demo",
       "env": {
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "15366859281-hjaskugduu45p7cik2031t09a74gd5dk.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "15366859281-nec6dkkoafaqtst8035mut3cebqe6s9t.apps.googleusercontent.com",
+        "EXPO_PUBLIC_CONNECTIONS_API_URL": "https://us-central1-xsui-nica.cloudfunctions.net",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_APP_ENV": "staging",
         "EXPO_PUBLIC_ACCOUNTABILITY_ENABLED": "false",
         "EXPO_PUBLIC_ENGAGEMENT_ENABLED": "false"
@@ -41,6 +45,11 @@
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production"
       }
+    },
+    "production-apk": {
+      "extends": "production",
+      "distribution": "internal",
+      "android": { "buildType": "apk" }
     }
   },
   "submit": {

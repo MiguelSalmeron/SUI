@@ -5,6 +5,28 @@
     "ignore": ["firebase.json", "**/.*"],
     "headers": [
       {
+        "source": "descargas/*.apk",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.android.package-archive"
+          },
+          {
+            "key": "Cache-Control",
+            "value": "public,max-age=0,must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "descargas/apk/index.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public,max-age=0,must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "**/*.@(ttf|otf)",
         "headers": [
           {
@@ -48,6 +70,22 @@
       }
     ],
     "rewrites": [
+      {
+        "source": "/app",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/app/descargas/apk",
+        "destination": "/descargas/apk/index.html"
+      },
+      {
+        "source": "/app/descargas/apk/**",
+        "destination": "/descargas/apk/index.html"
+      },
+      {
+        "source": "/app/**",
+        "destination": "/app/index.html"
+      },
       {
         "source": "**",
         "destination": "/index.html"

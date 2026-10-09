@@ -161,6 +161,21 @@ npx expo prebuild --platform android
 cd android && ./gradlew assembleRelease
 ```
 
+### APK descargable desde la web
+
+El perfil `production-apk` extiende `production` y fuerza `buildType: apk`. El
+workflow **Release APK** lo construye y lo publica en
+`/app/descargas/apk` en cada push a `main`; no hay que subir nada a mano.
+
+```bash
+npm run export:web                       # exporta la SPA
+eas build --platform android --profile production-apk --wait --json > build.json
+node scripts/download-eas-apk.mjs build.json
+node scripts/prepare-apk-download.mjs    # inyecta el botón con versión y tamaño
+```
+
+Detalle, secretos y estados del botón: [publicar el APK](../how-to/publicar-apk.md).
+
 ## Criterios para pull requests
 
 - Sin secretos ni artefactos generados.

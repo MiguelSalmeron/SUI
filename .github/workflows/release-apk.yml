@@ -1,0 +1,107 @@
+name: Release APK
+
+# Publica la web y deja `dist/descargas/sui.apk` con la última build de
+# producción en cada push a main. La idea es que nadie tenga que acordarse de
+# subir el APK a mano: el artefacto sale de EAS y el hosting se despliega en el
+# mismo job. `paths` evita gastar cuota de EAS cuando el push sólo toca docs.
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'apps/mobile/**'
+      - 'scripts/download-eas-apk.mjs'
+      - 'scripts/prepare-web-hosting.mjs'
+      - 'scripts/prepare-apk-download.mjs'
+      - 'firebase.json'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+
+concurrency:
+  # Una release a la vez: dos builds simultáneos se pisarían el APK en dist y
+  # el último en terminar no sería necesariamente el más nuevo.
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.13.1'
+          cache: npm
+
+      - name: Setup Java for Firebase
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Orden importa: `expo export` limpia `dist/` entero, así que el APK se
+      # descarga después del export. El build va primero sólo para que la
+      # descarga quede cerca del deploy, que es lo que puede fallar.
+      - name: Export web
+        run: npm run export:web
+
+      - name: Build APK de producción
+        working-directory: apps/mobile
+        run: |
+          eas build \
+            --platform android \
+            --profile production-apk \
+            --non-interactive \
+            --wait \
+            --json > build.json
+
+      - name: Download APK artifact
+        run: node scripts/download-eas-apk.mjs apps/mobile/build.json
+
+      - name: Inyectar el botón de descarga
+        # El export dejó /app/descargas/apk con el botón deshabilitado, porque
+        # en ese momento no había APK en dist. Esta pasada lo reemplaza con el
+        # enlace real y sus metadatos: versión, tamaño, fecha y sha256.
+        run: node scripts/prepare-apk-download.mjs
+
+      - name: Escribir credencial de Firebase
+        # `firebase login:ci` quedó deprecado, así que el deploy usa una cuenta
+        # de servicio. El secreto es el JSON completo; firebase-tools espera un
+        # archivo, y `GOOGLE_APPLICATION_CREDENTIALS` una ruta.
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-adminsdk.json"
+          chmod 600 "$RUNNER_TEMP/firebase-adminsdk.json"
+
+      - name: Deploy Hosting
+        run: npx firebase-tools deploy --only hosting --project xsui-nica
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-adminsdk.json
+          # `hosting.site` en firebase.json dice `xsui`, que es el alias del
+          # sitio, no el project id; sin esto Firebase no sabe a cuál apuntar.
+          GCLOUD_PROJECT: xsui-nica
+
+      - name: Verificar la descarga pública
+        run: |
+          curl --fail --silent --show-error --output /dev/null \
+            --write-out 'página %{http_code}\n' \
+            https://xsui.web.app/app/descargas/apk
+          curl --fail --silent --show-error --head \
+            https://xsui.web.app/descargas/sui.apk
