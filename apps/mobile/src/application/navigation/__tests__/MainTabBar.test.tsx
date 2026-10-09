@@ -29,6 +29,10 @@ jest.mock('@/features/habits/public', () => ({}));
 jest.mock('@/features/home/public', () => ({}));
 jest.mock('@/features/accountability/public', () => ({}));
 jest.mock('@/features/engagement/public', () => ({}));
+jest.mock('@/features/settings/public', () => ({
+  notePresenceOpened: jest.fn(),
+  PRESENCE_PAYLOAD_TYPE: 'presence_follow_up',
+}));
 jest.mock('@/shared/domain/productivity/public', () => ({}));
 jest.mock('@/shared/infrastructure/notifications', () => ({}));
 jest.mock('@/shared/i18n/i18n', () => ({}));

@@ -65,6 +65,7 @@ const programNightlyReport = async (): Promise<void> => {
     data: { type: NIGHTLY_REPORT_TYPE },
     trigger: { kind: 'daily', hour: REPORT_HOUR, minute: REPORT_MINUTE },
     channel: NIGHTLY_CHANNEL,
+    delivery: 'informative',
   });
 };
 

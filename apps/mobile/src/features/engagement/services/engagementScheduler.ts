@@ -54,6 +54,7 @@ const materializeAlert = async (alert: PlannedEngagementAlert): Promise<void> =>
     },
     trigger: { kind: 'date', date: alert.fireAt },
     channel: ENGAGEMENT_CHANNEL,
+    delivery: 'informative',
   });
 };
 

@@ -1,12 +1,16 @@
 import { useIdentitySession } from '@/shared/identity/useIdentitySession';
 import { StatusBar } from 'expo-status-bar';
 import { useContext, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthContext, AuthProvider, signInAnon } from '@/features/auth/public';
 import { useIntroStore } from '@/features/onboarding/public';
-import { configureNotificationHandler, reconcileNightlyReport } from '@/features/settings/public';
+import {
+  configureNotificationHandler,
+  reconcileNightlyReport,
+  reconcilePresence,
+} from '@/features/settings/public';
 import { ThemeProvider, useAppTheme } from '@/shared/theme/theme';
 import { AppNavigator } from './navigation/AppNavigator';
 import { wrapApplication } from '@/shared/observability/telemetry';
@@ -94,12 +98,25 @@ const useRetryPendingAuth = () => {
 
 const useReconcileNotifications = () => {
   useEffect(() => {
-    const reconcile = () => void reconcileNightlyReport();
-    if (useSettingsStore.persist.hasHydrated()) {
-      reconcile();
-      return;
-    }
-    return useSettingsStore.persist.onFinishHydration(reconcile);
+    // El permiso se pide una sola vez al arrancar. Al volver a primer plano
+    // sólo se reponen las franjas que faltan, sin volver a mostrar el diálogo.
+    const reconcile = (requestPermission: boolean) => {
+      void reconcileNightlyReport();
+      void reconcilePresence({ requestPermission });
+    };
+    const start = () => reconcile(true);
+    const removeHydration = useSettingsStore.persist.hasHydrated()
+      ? undefined
+      : useSettingsStore.persist.onFinishHydration(start);
+    if (!removeHydration) start();
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') reconcile(false);
+    });
+    return () => {
+      removeHydration?.();
+      subscription.remove();
+    };
   }, []);
 };
 

@@ -11,6 +11,9 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import type { NotificationResponse } from 'expo-notifications';
+import type { NotificationDelivery } from './notificationDelivery';
+
+export type { NotificationDelivery } from './notificationDelivery';
 
 export type NotificationPermissionStatus = 'granted' | 'denied' | 'blocked';
 
@@ -28,6 +31,11 @@ export type LocalNotificationRequest = {
   trigger: LocalNotificationTrigger;
   /** Canal Android donde se entrega la alerta (se ignora en iOS). */
   channel: LocalNotificationChannel;
+  /**
+   * Visibilidad en Android. Si se omite, queda informativa y sin sonido:
+   * un caller viejo no se vuelve ruidoso por accidente.
+   */
+  delivery?: NotificationDelivery;
 };
 
 /**
@@ -74,18 +82,56 @@ export const cancelScheduledNotification = async (identifier: string): Promise<v
   await Notifications.cancelScheduledNotificationAsync(identifier).catch(() => undefined);
 };
 
+export interface ScheduledNotificationFire {
+  identifier: string;
+  /** null si el trigger no es una fecha concreta (diario, inmediato). */
+  fireAt: Date | null;
+}
+
+const asFireDate = (value: unknown): Date | null => {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    const millis = value < 1e11 ? value * 1000 : value;
+    const date = new Date(millis);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (typeof value === 'string' && value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
+};
+
+const fireAtFromTrigger = (trigger: Notifications.NotificationTrigger): Date | null => {
+  if (!trigger || typeof trigger !== 'object' || !('date' in trigger)) return null;
+  return asFireDate((trigger as { date?: unknown }).date);
+};
+
+/**
+ * Identificadores y, si el trigger es una fecha, el momento en que disparan.
+ * Primitiva genérica: el caller decide qué subconjunto le importa.
+ * Nunca lanza; en error devuelve lista vacía.
+ */
+export const getScheduledNotificationFires = async (): Promise<ScheduledNotificationFire[]> => {
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    return scheduled.flatMap((item) => {
+      if (typeof item.identifier !== 'string') return [];
+      return [{ identifier: item.identifier, fireAt: fireAtFromTrigger(item.trigger) }];
+    });
+  } catch {
+    return [];
+  }
+};
+
 /**
  * Identificadores actualmente programados en el sistema. Primitiva genérica
  * para reconciliación: el caller decide qué subconjunto le importa.
  * Nunca lanza; en error devuelve lista vacía.
  */
 export const getScheduledNotificationIdentifiers = async (): Promise<string[]> => {
-  try {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    return scheduled.map((item) => item.identifier).filter((id): id is string => typeof id === 'string');
-  } catch {
-    return [];
-  }
+  const scheduled = await getScheduledNotificationFires();
+  return scheduled.map((item) => item.identifier);
 };
 
 /**
@@ -109,6 +155,40 @@ export const addNotificationResponseListener = (
 ): (() => void) => {
   const subscription = Notifications.addNotificationResponseReceivedListener(listener);
   return () => subscription.remove();
+};
+
+/**
+ * Mapea el nivel a importancia, sonido y vibración.
+ * El canal ya tiene que ser distinto por nivel: Android conserva la
+ * importancia de la primera vez que se crea el id.
+ */
+const androidChannelOptions = (
+  delivery: NotificationDelivery,
+): Notifications.NotificationChannelInput => {
+  if (delivery === 'followUp') {
+    return {
+      name: '',
+      importance: Notifications.AndroidImportance.HIGH,
+      sound: 'default',
+      enableVibrate: true,
+      vibrationPattern: [0, 400, 200, 400],
+    };
+  }
+  if (delivery === 'critical') {
+    return {
+      name: '',
+      importance: Notifications.AndroidImportance.MAX,
+      sound: 'default',
+      enableVibrate: true,
+      vibrationPattern: [0, 800, 200, 800, 200, 800],
+    };
+  }
+  return {
+    name: '',
+    importance: Notifications.AndroidImportance.DEFAULT,
+    sound: undefined,
+    enableVibrate: false,
+  };
 };
 
 const buildExpoTrigger = (
@@ -139,10 +219,10 @@ export const scheduleLocalNotification = async (
   request: LocalNotificationRequest,
 ): Promise<void> => {
   if (Platform.OS === 'android') {
+    const options = androidChannelOptions(request.delivery ?? 'informative');
     await Notifications.setNotificationChannelAsync(request.channel.id, {
+      ...options,
       name: request.channel.name,
-      importance: Notifications.AndroidImportance.DEFAULT,
-      sound: undefined,
     });
   }
 

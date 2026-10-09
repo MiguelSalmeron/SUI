@@ -36,6 +36,7 @@ export const schedulePomodoroCompleteNotification = async (
     data: { type: POMODORO_NOTIFICATION_TYPE },
     trigger: { kind: 'date', date: new Date(targetEndTime) },
     channel: POMODORO_CHANNEL,
+    delivery: 'informative',
   });
 };
 

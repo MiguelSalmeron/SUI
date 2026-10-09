@@ -7,3 +7,8 @@ export {
   scheduleNightlyReport,
   type NotificationEnableResult,
 } from './services/notifications';
+export {
+  notePresenceOpened,
+  PRESENCE_PAYLOAD_TYPE,
+  reconcilePresence,
+} from './services/presencePulse';

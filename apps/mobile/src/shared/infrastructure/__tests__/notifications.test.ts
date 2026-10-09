@@ -16,6 +16,7 @@ jest.mock('expo-notifications', () => ({
   AndroidImportance: {
     DEFAULT: 3,
     HIGH: 4,
+    MAX: 5,
   },
 }));
 
@@ -113,14 +114,51 @@ describe('shared notifications (android)', () => {
 
     expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith('test-channel', {
       name: 'Canal de prueba',
-      importance: 3,
+      importance: Notifications.AndroidImportance.DEFAULT,
       sound: undefined,
+      enableVibrate: false,
     });
     expect(Notifications.scheduleNotificationAsync).toHaveBeenCalledWith({
       identifier: 'sui-test',
       content: { title: 'Título', body: 'Cuerpo', data: { type: 'test' } },
       trigger: { type: 'date', date: fireAt, channelId: 'test-channel' },
     });
+  });
+
+  it('el seguimiento suena y vibra; el crítico vibra más largo', async () => {
+    await scheduleLocalNotification({
+      identifier: 'sui-follow',
+      title: 'Hora',
+      trigger: { kind: 'date', date: new Date('2026-09-05T19:00:00.000Z') },
+      channel: { id: 'sui-seguimiento', name: 'Seguimiento' },
+      delivery: 'followUp',
+    });
+    await scheduleLocalNotification({
+      identifier: 'sui-critical',
+      title: 'Decisión',
+      trigger: { kind: 'date', date: new Date('2026-09-05T20:00:00.000Z') },
+      channel: { id: 'sui-critico', name: 'Crítico' },
+      delivery: 'critical',
+    });
+
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenNthCalledWith(
+      1,
+      'sui-seguimiento',
+      expect.objectContaining({
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        enableVibrate: true,
+        vibrationPattern: [0, 400, 200, 400],
+      }),
+    );
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenNthCalledWith(
+      2,
+      'sui-critico',
+      expect.objectContaining({
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 800, 200, 800, 200, 800],
+      }),
+    );
   });
 
   it('agenda una alerta diaria con hora y canal', async () => {

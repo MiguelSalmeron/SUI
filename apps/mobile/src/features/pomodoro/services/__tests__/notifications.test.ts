@@ -37,6 +37,7 @@ describe('pomodoro notifications service', () => {
       data: { type: POMODORO_NOTIFICATION_TYPE },
       trigger: { kind: 'date', date: new Date(targetEndTime) },
       channel: { id: 'focus-sessions', name: 'Pomodoro' },
+      delivery: 'informative',
     });
     expect(translate).toHaveBeenCalledWith('es', 'pomodoro.notifyTitle');
     expect(translate).toHaveBeenCalledWith('es', 'pomodoro.notifyBody');

@@ -9,6 +9,7 @@ export type LanguagePreference = 'system' | 'es' | 'en';
 export type ThemePreference = 'light' | 'dark' | 'system';
 
 export interface SettingsState {
+  contextualHomeEnabled: boolean;
   /** Recordatorio nocturno local habilitado. */
   notificationsEnabled: boolean;
   /** Tamaño de fuente aplicado a la escala tipográfica global */
@@ -26,6 +27,7 @@ export interface SettingsState {
   calendarConnectDismissed: boolean;
 
   // Actions
+  setContextualHomeEnabled: (enabled: boolean) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setFontSize: (size: FontSize) => void;
   setLanguage: (lang: LanguagePreference) => void;
@@ -44,6 +46,7 @@ const THEME_MODE_KEY = '@sui/theme-mode';
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
+      contextualHomeEnabled: true,
       notificationsEnabled: false,
       fontSize: 'medium',
       // Default de producto: instalación limpia arranca en español y claro.
@@ -55,12 +58,12 @@ export const useSettingsStore = create<SettingsState>()(
       calendarConnectDismissed: false,
 
       setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
+      setContextualHomeEnabled: (contextualHomeEnabled) => set({ contextualHomeEnabled }),
       setFontSize: (fontSize) => set({ fontSize }),
       setLanguage: (language) => set({ language }),
       setMirrorGoalsEnabled: (mirrorGoalsEnabled) => set({ mirrorGoalsEnabled }),
       setMirrorHabitsEnabled: (mirrorHabitsEnabled) => set({ mirrorHabitsEnabled }),
-      setCalendarConnectDismissed: (calendarConnectDismissed) =>
-        set({ calendarConnectDismissed }),
+      setCalendarConnectDismissed: (calendarConnectDismissed) => set({ calendarConnectDismissed }),
       setTheme: (theme) => {
         set({ theme });
         void AsyncStorage.setItem(THEME_MODE_KEY, theme);

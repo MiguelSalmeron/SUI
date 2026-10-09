@@ -39,6 +39,7 @@ import {
   useAccountabilityStore,
 } from '@/features/accountability/public';
 import { useEngagementReconcile } from '@/features/engagement/public';
+import { notePresenceOpened, PRESENCE_PAYLOAD_TYPE } from '@/features/settings/public';
 import {
   addNotificationResponseListener,
   getLastNotificationResponseAsync,
@@ -145,11 +146,40 @@ const useAccountabilityNotificationRouting = (enabled: boolean) => {
       if (data?.type !== ACCOUNTABILITY_PAYLOAD_TYPE) return;
       const commitmentId = typeof data.commitmentId === 'string' ? data.commitmentId : '';
       const cycleId = typeof data.cycleId === 'string' ? data.cycleId : '';
-      if (commitmentId && cycleId) openCheckIn(commitmentId, cycleId);
+      if (commitmentId && cycleId) {
+        openCheckIn(commitmentId, cycleId);
+        const stage = typeof data.stage === 'string' ? data.stage : '';
+        if (stage) {
+          void useAccountabilityStore
+            .getState()
+            .noteNotificationOpened(commitmentId, cycleId, stage);
+        }
+      }
     };
     void getLastNotificationResponseAsync().then(routeResponse);
     return addNotificationResponseListener(routeResponse);
   }, [enabled, openCheckIn]);
+};
+
+/**
+ * Toque de presencia: marca la franja y cancela la repetición.
+ * No abre el check-in; eso sigue siendo del seguimiento.
+ */
+const usePresenceNotificationRouting = () => {
+  useEffect(() => {
+    const routeResponse = (
+      response: {
+        notification: { request: { content: { data?: Record<string, unknown> } } };
+      } | null,
+    ) => {
+      const data = response?.notification.request.content.data;
+      if (data?.type !== PRESENCE_PAYLOAD_TYPE) return;
+      const slotId = typeof data.slotId === 'string' ? data.slotId : '';
+      if (slotId) void notePresenceOpened(slotId);
+    };
+    void getLastNotificationResponseAsync().then(routeResponse);
+    return addNotificationResponseListener(routeResponse);
+  }, []);
 };
 
 type TabHeaderProps = {
@@ -190,7 +220,7 @@ export const TabHeader = React.memo(function TabHeader({
             name={profileName}
             size="sm"
             variant="primary"
-            source={identity.localPhotoUri || identity.photoUrl}
+            source={identity.localPhotoUri || identity.photoUrl || user?.photoURL || undefined}
             accentColor={identity.accentColor}
             detail={identity.detail}
           />
@@ -353,6 +383,7 @@ export const TabNavigator = () => {
 
   useReconcileAccountability(user?.uid ?? null, PRODUCT_CONFIG.accountabilityEnabled);
   useAccountabilityNotificationRouting(PRODUCT_CONFIG.accountabilityEnabled);
+  usePresenceNotificationRouting();
   // Acompañamiento por franjas: independiente de accountability y detrás de flag.
   useEngagementReconcile(user?.uid ?? null, PRODUCT_CONFIG.engagementEnabled);
 
