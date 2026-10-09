@@ -6,6 +6,7 @@ import {
   ForgotPasswordScreen,
   LoginScreen,
   MergeDataScreen,
+  ProfileSetupScreen,
   RegisterScreen,
 } from '@/features/auth/public';
 import { ChatScreen } from '@/features/chat/public';
@@ -73,6 +74,11 @@ export const AppNavigator = () => {
           <Stack.Screen name="Home" component={TabNavigator} options={{ gestureEnabled: false }} />
           <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Register" component={RegisterScreen} />
+          <Stack.Screen
+            name="ProfileSetup"
+            component={ProfileSetupScreen}
+            options={{ gestureEnabled: false }}
+          />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
           <Stack.Screen
             name="MergeData"
