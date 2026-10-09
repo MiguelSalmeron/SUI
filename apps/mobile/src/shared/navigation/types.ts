@@ -11,12 +11,13 @@ export type MainTabParamList = {
 export type RootStackParamList = {
   Welcome: undefined;
   Home: undefined;
-  Chat: { prefill?: string } | undefined;
+  Chat: { prefill?: string; focusInput?: boolean } | undefined;
   Pomodoro: { target?: FocusTarget; sessionMinutes?: number } | undefined;
   Progress: undefined;
   Settings: undefined;
   Login: undefined;
   Register: undefined;
+  ProfileSetup: undefined;
   ForgotPassword: undefined;
   MergeData: undefined;
   Connections: undefined;

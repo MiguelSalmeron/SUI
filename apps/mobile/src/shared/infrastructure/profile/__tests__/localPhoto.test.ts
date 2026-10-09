@@ -2,7 +2,7 @@ import * as Picker from 'expo-image-picker';
 import { ImageManipulator } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 import { File } from 'expo-file-system';
-import { pickPhoto, removePhotoPreview } from '../localPhoto';
+import { pickPhoto, removePhotoPreview, saveLocalPhoto } from '../localPhoto';
 beforeEach(() => {
   jest.clearAllMocks();
   jest
@@ -37,6 +37,46 @@ test('limpieza de preview web revoca blob sin borrar copia persistente', () => {
   } finally {
     platform.restore();
     URL.revokeObjectURL = original;
+  }
+});
+test('la copia nativa termina antes de resolver el guardado', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+  const original = jest.mocked(File).getMockImplementation();
+  const order: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  jest.mocked(File).mockImplementation(function (this: unknown, ...parts: unknown[]) {
+    const uri = parts.map((part) => (part as { uri?: unknown }).uri ?? part).join('/');
+    return {
+      uri,
+      exists: true,
+      copy: jest.fn(() => {
+        order.push('copy');
+        return gate.then(() => {
+          order.push('copy-done');
+        });
+      }),
+      delete: jest.fn(),
+    } as never;
+  });
+  try {
+    const pending = saveLocalPhoto('file:///cache/pick.webp');
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Sin await a la copia, el guardado resolvería antes de terminarla.
+    expect(settled).toBe(false);
+    release();
+    const uri = await pending;
+    expect(uri).toContain('file:///documents/');
+    expect(order).toEqual(['copy', 'copy-done']);
+  } finally {
+    jest.mocked(File).mockImplementation(original!);
+    platform.restore();
   }
 });
 test('cancelación y permiso denegado', async () => {

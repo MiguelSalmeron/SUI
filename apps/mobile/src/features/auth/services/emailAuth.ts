@@ -33,6 +33,10 @@ const errorMessage = (error: unknown): string => {
       return 'auth/too-many-requests';
     case 'auth/network-request-failed':
       return 'auth/network-request-failed';
+    case 'auth/operation-not-allowed':
+    case 'auth/user-disabled':
+    case 'auth/unauthorized-domain':
+      return code;
     default:
       return 'auth/unknown';
   }
@@ -45,16 +49,23 @@ export const createOrLinkEmailAccount = async (
   const cleanEmail = email.trim().toLowerCase();
   try {
     const current = auth.currentUser;
+    const linked = Boolean(current?.isAnonymous);
     const credential = EmailAuthProvider.credential(cleanEmail, password);
     const result = current?.isAnonymous
       ? await linkWithCredential(current, credential)
       : await createUserWithEmailAndPassword(auth, cleanEmail, password);
-    await sendEmailVerification(result.user);
+    let verificationSent = false;
+    try {
+      await sendEmailVerification(result.user);
+      verificationSent = true;
+    } catch {
+      verificationSent = false;
+    }
     return {
       ok: true,
       uid: result.user.uid,
-      linked: Boolean(current?.isAnonymous),
-      verificationSent: true,
+      linked,
+      verificationSent,
     };
   } catch (error) {
     return { ok: false, error: errorMessage(error) };

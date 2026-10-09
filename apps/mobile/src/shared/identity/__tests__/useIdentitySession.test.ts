@@ -2,8 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useIdentitySession } from '../useIdentitySession';
 import { useIdentityStore, defaultIdentity } from '../useIdentityStore';
 import { readRemoteIdentity } from '@/shared/infrastructure/profile/identityApi';
+import { syncIdentity } from '@/shared/identity/identitySync';
 import { removeLocalPhoto } from '@/shared/infrastructure/profile/localPhoto';
 jest.mock('@/shared/infrastructure/profile/identityApi', () => ({ readRemoteIdentity: jest.fn() }));
+jest.mock('@/shared/identity/identitySync', () => ({
+  syncIdentity: jest.fn(async () => undefined),
+}));
 jest.mock('@/shared/infrastructure/profile/localPhoto', () => ({
   removeLocalPhoto: jest.fn(async () => undefined),
 }));
@@ -49,4 +53,12 @@ test('lectura remota atrasada no muestra identidad de otra cuenta', async () => 
   await act(async () => finish({ ...defaultIdentity(), accentColor: 'rose' }));
   expect(useIdentityStore.getState().owner).toBe('b');
   expect(useIdentityStore.getState().identity.accentColor).toBe('blue');
+});
+test('pendiente local con cuenta válida intenta subir antes de leer', async () => {
+  useIdentityStore.setState({
+    identities: { a: { ...defaultIdentity(), accentColor: 'rose', pending: true } },
+  });
+  await renderHook(() => useIdentitySession('a', true, false));
+  await waitFor(() => expect(jest.mocked(syncIdentity)).toHaveBeenCalled());
+  expect(readRemoteIdentity).not.toHaveBeenCalled();
 });

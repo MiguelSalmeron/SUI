@@ -76,6 +76,8 @@ export const LoginScreen = ({ navigation }: Props) => {
       registerAccount(true);
       await useProductivityStore.getState().reloadState();
       navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+    } catch {
+      setError(t('auth.sessionError'));
     } finally {
       setBusy(false);
     }
@@ -89,6 +91,8 @@ export const LoginScreen = ({ navigation }: Props) => {
     ) {
       return t('auth.invalidCredential');
     }
+    if (code === 'auth/operation-not-allowed') return t('auth.providerUnavailable');
+    if (code === 'auth/invalid-email') return t('auth.invalidEmail');
     if (code === 'auth/unauthorized-domain') return t('auth.unauthorizedDomain');
     if (code === 'auth/user-disabled') return t('auth.userDisabled');
     if (code === 'auth/network-request-failed') return t('auth.networkError');
@@ -99,7 +103,7 @@ export const LoginScreen = ({ navigation }: Props) => {
   const submitEmail = async () => {
     setError('');
     if (!email.includes('@')) return setError(t('auth.invalidEmail'));
-    if (password.length < 8) return setError(t('auth.shortPassword'));
+    if (!password.length) return setError(t('auth.passwordRequired'));
     setBusy(true);
     try {
       const previousAnonymousUid = auth.currentUser?.isAnonymous ? auth.currentUser.uid : undefined;

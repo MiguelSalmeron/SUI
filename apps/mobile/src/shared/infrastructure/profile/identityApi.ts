@@ -28,7 +28,9 @@ export async function updateRemoteIdentity(
   clearPhoto = false,
 ): Promise<UserIdentity> {
   const user = auth.currentUser;
-  if (!base || !user || identityOwner() !== uid) throw new Error('Identity unavailable');
+  // Códigos estables para que la UI distinga "respaldo no disponible"
+  // (sin configurar, sin sesión válida) de un fallo de sincronización.
+  if (!base || !user || identityOwner() !== uid) throw new Error('identity-unavailable');
   const payload = {
     schemaVersion: 1,
     avatarSource: identity.avatarSource,
@@ -46,9 +48,19 @@ export async function updateRemoteIdentity(
     },
     body: JSON.stringify({ identity: payload, clearPhoto }),
   });
-  if (!response.ok) throw new Error('Identity update failed');
+  if (!response.ok) throw new Error(`identity-http-${response.status}`);
   return (await response.json()).identity as UserIdentity;
 }
+
+export const isIdentityConfigError = (cause: unknown): boolean => {
+  if (!(cause instanceof Error)) return false;
+  return (
+    cause.message === 'identity-unavailable' ||
+    cause.message === 'identity-http-404' ||
+    cause.message === 'identity-http-501' ||
+    cause.message === 'identity-http-503'
+  );
+};
 export async function readRemoteIdentity(uid: string): Promise<UserIdentity | null> {
   const stored = (await getDoc(doc(db, 'users', uid))).data()?.identity;
   if (!stored) return null;

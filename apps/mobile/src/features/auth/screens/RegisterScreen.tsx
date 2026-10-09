@@ -41,6 +41,7 @@ export const RegisterScreen = ({ navigation }: Props) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [accountCreated, setAccountCreated] = useState(false);
 
   const isSubmitting = busy || googleBusy || appleBusy;
 
@@ -68,13 +69,18 @@ export const RegisterScreen = ({ navigation }: Props) => {
       registerAccount(true);
       setPendingCloudMerge(false);
       await useProductivityStore.getState().reloadState();
-      navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+      navigation.reset({ index: 0, routes: [{ name: 'ProfileSetup' }] });
+    } catch {
+      setError(t('auth.sessionError'));
     } finally {
       setBusy(false);
     }
   };
 
   const mapRegisterError = (code?: string) => {
+    if (code === 'auth/operation-not-allowed') return t('auth.providerUnavailable');
+    if (code === 'auth/user-disabled') return t('auth.userDisabled');
+    if (code === 'auth/unauthorized-domain') return t('auth.unauthorizedDomain');
     if (code === 'auth/email-already-in-use') return t('auth.emailInUse');
     if (code === 'auth/invalid-email') return t('auth.invalidEmail');
     if (code === 'auth/weak-password') return t('auth.shortPassword');
@@ -89,6 +95,7 @@ export const RegisterScreen = ({ navigation }: Props) => {
     if (!email.includes('@')) return setError(t('auth.invalidEmail'));
     if (password.length < 8) return setError(t('auth.shortPassword'));
     if (password !== confirmation) return setError(t('auth.passwordMismatch'));
+    let created = false;
     setBusy(true);
     try {
       const result = await createOrLinkEmailAccount(email, password);
@@ -98,20 +105,26 @@ export const RegisterScreen = ({ navigation }: Props) => {
         result: result.ok ? 'success' : 'error',
       });
       if (!result.ok) {
-        setBusy(false);
         return setError(mapRegisterError(result.error));
       }
+      created = true;
+      setAccountCreated(true);
+      setPendingCloudMerge(false);
+      registerAccount(false);
       if (result.uid) {
         await migrateAccountabilityGuestToUser(result.uid, null);
         await migrateEngagementGuestToUser(result.uid, null);
       }
+      if (!result.verificationSent) {
+        setNotice(t('auth.verifyFailed'));
+        return;
+      }
       setNotice(t('auth.verify'));
-      setPendingCloudMerge(false);
-      registerAccount(false);
-      navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+      navigation.reset({ index: 0, routes: [{ name: 'ProfileSetup' }] });
     } catch {
+      setError(t(created ? 'auth.sessionError' : 'auth.genericError'));
+    } finally {
       setBusy(false);
-      setError(t('auth.genericError'));
     }
   };
 
@@ -145,7 +158,11 @@ export const RegisterScreen = ({ navigation }: Props) => {
     <AuthScaffold
       title={t('auth.createTitle')}
       subtitle={t('auth.createSubtitle')}
-      onBack={navigation.goBack}
+      onBack={
+        accountCreated
+          ? () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] })
+          : navigation.goBack
+      }
     >
       <Text style={styles.label}>{t('auth.email')}</Text>
       <TextInput
@@ -158,7 +175,7 @@ export const RegisterScreen = ({ navigation }: Props) => {
         keyboardType="email-address"
         autoCapitalize="none"
         autoComplete="email"
-        editable={!isSubmitting}
+        editable={!isSubmitting && !accountCreated}
         placeholder="name@example.com"
         placeholderTextColor={theme.colors.onSurfaceVariant}
       />
@@ -172,7 +189,7 @@ export const RegisterScreen = ({ navigation }: Props) => {
             if (error) setError('');
           }}
           secureTextEntry={!showPassword}
-          editable={!isSubmitting}
+          editable={!isSubmitting && !accountCreated}
           autoComplete="new-password"
           placeholder="••••••••"
           placeholderTextColor={theme.colors.onSurfaceVariant}
@@ -201,7 +218,7 @@ export const RegisterScreen = ({ navigation }: Props) => {
             if (error) setError('');
           }}
           secureTextEntry={!showConfirmation}
-          editable={!isSubmitting}
+          editable={!isSubmitting && !accountCreated}
           autoComplete="new-password"
           placeholder="••••••••"
           placeholderTextColor={theme.colors.onSurfaceVariant}
@@ -228,16 +245,22 @@ export const RegisterScreen = ({ navigation }: Props) => {
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <TouchableOpacity
         style={[styles.primary, isSubmitting && styles.primaryDisabled]}
-        onPress={() => void submitEmail()}
+        onPress={() =>
+          accountCreated
+            ? navigation.reset({ index: 1, routes: [{ name: 'Home' }, { name: 'Settings' }] })
+            : void submitEmail()
+        }
         disabled={isSubmitting}
         accessibilityRole="button"
-        accessibilityLabel={t('auth.create')}
+        accessibilityLabel={t(accountCreated ? 'auth.verifyInSettings' : 'auth.create')}
         accessibilityState={{ busy, disabled: isSubmitting }}
       >
         {busy ? (
           <SuiLoader color={theme.colors.onPrimary} />
         ) : (
-          <Text style={styles.primaryText}>{t('auth.create')}</Text>
+          <Text style={styles.primaryText}>
+            {t(accountCreated ? 'auth.verifyInSettings' : 'auth.create')}
+          </Text>
         )}
       </TouchableOpacity>
       <View style={styles.divider} />
@@ -245,14 +268,14 @@ export const RegisterScreen = ({ navigation }: Props) => {
         label={t('auth.google')}
         onPress={() => void submitGoogle()}
         busy={googleBusy}
-        disabled={isSubmitting}
+        disabled={isSubmitting || accountCreated}
       />
       {appleAvailable ? (
         <AppleSignInButton
           label={t('auth.apple')}
           onPress={() => void submitApple()}
           busy={appleBusy}
-          disabled={isSubmitting}
+          disabled={isSubmitting || accountCreated}
         />
       ) : null}
       <TouchableOpacity onPress={() => navigation.replace('Login')} disabled={isSubmitting}>

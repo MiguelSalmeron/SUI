@@ -1,7 +1,11 @@
 import {
   GoogleAuthProvider,
+  browserPopupRedirectResolver,
+  linkWithPopup,
   linkWithCredential,
+  signInWithPopup,
   signInWithCredential,
+  type AuthError,
   type User,
 } from 'firebase/auth';
 import { auth } from '@/shared/infrastructure/firebase/firebase';
@@ -12,6 +16,41 @@ import type { MigrationResult } from './accountMigration';
  */
 export const userHasGoogleProvider = (user: User | null | undefined): boolean =>
   !!user?.providerData?.some((p) => p.providerId === 'google.com');
+
+export const signInWithGooglePopup = async (): Promise<MigrationResult> => {
+  const user = auth.currentUser;
+  if (user && !user.isAnonymous && userHasGoogleProvider(user)) {
+    return { ok: true, uid: user.uid, linked: false };
+  }
+  const anonymousUid = user?.isAnonymous ? user.uid : undefined;
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    const result =
+      anonymousUid && user
+        ? await linkWithPopup(user, provider, browserPopupRedirectResolver)
+        : await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+    return { ok: true, uid: result.user.uid, linked: Boolean(anonymousUid) };
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return { ok: false, uid: user?.uid ?? '', linked: false, cancelled: true };
+    }
+    if (anonymousUid && code === 'auth/credential-already-in-use') {
+      const credential = GoogleAuthProvider.credentialFromError(error as AuthError);
+      if (credential) {
+        const result = await signInWithCredential(auth, credential);
+        return {
+          ok: true,
+          uid: result.user.uid,
+          linked: false,
+          previousAnonymousUid: anonymousUid,
+        };
+      }
+    }
+    throw error;
+  }
+};
 
 const getGoogleErrorMessage = (error: unknown): string => {
   const code = (error as { code?: string })?.code ?? '';

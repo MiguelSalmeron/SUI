@@ -11,6 +11,9 @@ module.exports = {
     '^expo-file-system$': '<rootDir>/__mocks__/expo-file-system.js',
     '^expo-crypto$': '<rootDir>/__mocks__/expo-crypto.js',
     '^expo-haptics$': '<rootDir>/__mocks__/expo-haptics.js',
+    '^expo-auth-session$': '<rootDir>/__mocks__/expo-auth-session.js',
+    '^expo-auth-session/providers/google$': '<rootDir>/__mocks__/expo-auth-session.js',
+    '^expo-web-browser$': '<rootDir>/__mocks__/expo-web-browser.js',
     '^expo-localization$': '<rootDir>/__mocks__/expo-localization.js',
     '^react-native-safe-area-context$': '<rootDir>/__mocks__/react-native-safe-area-context.js',
     '\\.(ttf|otf|png|jpg|jpeg|gif|webp|svg|mp3|mp4)$': '<rootDir>/__mocks__/assetMock.js',
@@ -31,8 +34,19 @@ module.exports = {
         },
       },
     ],
+    // @firebase/util requiere su postinstall.mjs desde index.esm.js: sin esta
+    // entrada el .mjs llega como CommonJS y revienta igual que el ESM original.
+    '^.+\\.mjs$': [
+      'babel-jest',
+      {
+        presets: ['babel-preset-expo'],
+      },
+    ],
   },
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo)/)',
+    // firebase y @firebase se publican como ESM puro: sin transformarlos,
+    // cualquier suite que importe un módulo que toque Firestore revienta con
+    // "Unexpected token 'export'" aunque el test mockee sus propios servicios.
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo|firebase|@firebase)/)',
   ],
 };

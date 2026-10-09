@@ -4,6 +4,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { authenticateBearer } from '../chat/auth';
 import { firestore } from '../chat/firebase';
 import { disconnectGoogleCalendarForUser } from '../connections/googleCalendar';
+import { disconnectGoogleTasksForUser } from '../connections/googleTasks';
 import { verifyAppCheckHeader } from '../http/appCheck';
 import { setCorsHeaders } from '../http/cors';
 
@@ -39,7 +40,10 @@ export const deleteAccount = onRequest(
     }
     const uid = authentication.uid;
     try {
+      // Cada conexión se revoca antes del borrado recursivo: después de
+      // `recursiveDelete` no queda token con qué revocarla en el proveedor.
       await disconnectGoogleCalendarForUser(uid);
+      await disconnectGoogleTasksForUser(uid);
       await deleteAvatar(uid);
       await firestore.recursiveDelete(firestore.collection('users').doc(uid));
       await getAuth().deleteUser(uid);

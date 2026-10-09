@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { removeLocalPhoto } from '@/shared/infrastructure/profile/localPhoto';
 import { readRemoteIdentity } from '@/shared/infrastructure/profile/identityApi';
+import { syncIdentity } from './identitySync';
 import { useIdentityStore } from './useIdentityStore';
 export function useIdentitySession(
   owner: string | null,
@@ -14,7 +15,18 @@ export function useIdentitySession(
       const store = useIdentityStore.getState();
       store.switchOwner(owner);
       const snapshot = useIdentityStore.getState().identity;
-      if (!owner || !registered || useIdentityStore.getState().identity.pending) return;
+      if (!owner) return;
+      if (!registered) return;
+      if (useIdentityStore.getState().identity.pending) {
+        // Cambios hechos sin respaldo (sin cuenta o sin verificar): al tener
+        // cuenta válida se intentan subir; si falla, quedan locales.
+        try {
+          await syncIdentity();
+        } catch {
+          return;
+        }
+        return;
+      }
       try {
         const identity = await readRemoteIdentity(owner);
         const current = useIdentityStore.getState();

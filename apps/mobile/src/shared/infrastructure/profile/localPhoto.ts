@@ -38,7 +38,9 @@ export async function saveLocalPhoto(uri: string): Promise<string> {
   const key = `identity-photo:${Date.now()}-${Math.random().toString(36).slice(2)}`;
   if (Platform.OS !== 'web') {
     const destination = new File(Paths.document, `${key.replace(':', '-')}.webp`);
-    new File(uri).copy(destination);
+    // La copia nativa es asíncrona: sin await se devuelve la URI antes de
+    // que el archivo exista y el avatar cae al fallback como si no se guardó.
+    await new File(uri).copy(destination);
     return destination.uri;
   }
   const blob = await photoBlob(uri);

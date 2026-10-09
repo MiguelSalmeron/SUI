@@ -17,6 +17,16 @@ jest.mock('@/shared/infrastructure/profile/localPhoto', () => ({
 jest.mock('@/shared/identity/identitySync', () => ({
   syncIdentity: jest.fn(async () => undefined),
 }));
+// IdentitySheet importa isIdentityConfigError de identityApi, que arrastra el
+// módulo real de firebase al importar: sin este mock initializeAuth explota
+// con auth/invalid-api-key en entorno de test (misma convención que usan
+// SettingsScreen.test y ProfileSetupScreen.test).
+jest.mock('@/shared/infrastructure/firebase/firebase', () => ({
+  auth: { currentUser: null },
+  db: {},
+  firebaseApp: {},
+  getAppCheckToken: jest.fn(async () => ''),
+}));
 beforeEach(() => {
   jest.clearAllMocks();
   useIdentityStore.setState({ owner: 'local', identity: defaultIdentity(), identities: {} });
@@ -116,4 +126,10 @@ test('cancelar o cerrar con preview limpia caché y conserva foto', async () => 
   await fireEvent.press(screen.getByLabelText('Cerrar'));
   expect(removePhotoPreview).toHaveBeenCalledWith('file:///cache/otro.webp');
   expect(onClose).toHaveBeenCalled();
+});
+test('respaldo no disponible muestra aviso de configuración', async () => {
+  jest.mocked(syncIdentity).mockRejectedValueOnce(new Error('identity-http-404'));
+  const screen = await mount();
+  await fireEvent.press(screen.getByLabelText('Azul'));
+  await waitFor(() => expect(screen.getByText(/respaldo de foto no está disponible/)).toBeTruthy());
 });

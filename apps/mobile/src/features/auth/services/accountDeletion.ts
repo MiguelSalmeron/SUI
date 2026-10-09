@@ -1,12 +1,11 @@
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
 
-const API_BASE = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
-
 export const deleteRegisteredAccount = async (): Promise<void> => {
+  const apiBase = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
   const user = auth.currentUser;
-  if (!user || user.isAnonymous || !API_BASE) throw new Error('account-deletion-unavailable');
+  if (!user || user.isAnonymous || !apiBase) throw new Error('account-deletion-unavailable');
   const [idToken, appCheckToken] = await Promise.all([user.getIdToken(), getAppCheckToken()]);
-  const response = await fetch(`${API_BASE}/deleteAccount`, {
+  const response = await fetch(`${apiBase}/deleteAccount`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -15,5 +14,6 @@ export const deleteRegisteredAccount = async (): Promise<void> => {
     },
     body: JSON.stringify({}),
   });
+  if (response.status === 401) throw new Error('account-deletion-unauthorized');
   if (!response.ok) throw new Error('account-deletion-failed');
 };

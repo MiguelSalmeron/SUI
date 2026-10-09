@@ -19,6 +19,7 @@ import {
   removeLocalPhoto,
   removePhotoPreview,
 } from '@/shared/infrastructure/profile/localPhoto';
+import { isIdentityConfigError } from '@/shared/infrastructure/profile/identityApi';
 import { useI18n } from '@/shared/i18n/i18n';
 import { useAppTheme, SPACING } from '@/shared/theme/theme';
 import { IDENTITY_PALETTE } from '@/shared/theme/tokens';
@@ -90,8 +91,14 @@ export function IdentitySheet({
     if (useIdentityStore.getState().owner !== store.owner) return;
     try {
       await syncIdentity(clear);
-    } catch {
-      setError(t('settings.identitySyncError'));
+    } catch (cause) {
+      setError(
+        t(
+          isIdentityConfigError(cause)
+            ? 'settings.identityConfigError'
+            : 'settings.identitySyncError',
+        ),
+      );
     }
   };
   const syncChoice = () => {

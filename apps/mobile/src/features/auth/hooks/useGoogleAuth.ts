@@ -3,15 +3,13 @@ import { Platform } from 'react-native';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { exchangeCodeAsync } from 'expo-auth-session';
+import { useI18n } from '@/shared/i18n/i18n';
+import { reportError } from '@/shared/observability/telemetry';
 
-import { linkOrSignInWithGoogleIdToken } from '../services/googleAuth';
+import { linkOrSignInWithGoogleIdToken, signInWithGooglePopup } from '../services/googleAuth';
 import type { MigrationResult } from '../services/accountMigration';
 
 WebBrowser.maybeCompleteAuthSession();
-
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
-const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
-const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
 
 /** Placeholder para satisfacer invariantClientId por plataforma sin crashear el árbol. */
 const PLACEHOLDER_CLIENT_ID = 'missing.apps.googleusercontent.com';
@@ -31,12 +29,21 @@ const cancelledResult = (): MigrationResult => ({
  * Android/iOS sin client nativo lanzan en el mount del hook.
  */
 export const useGoogleAuth = () => {
+  const { t } = useI18n();
+  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
+  const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
+  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
 
-  const configured = Boolean(webClientId);
-  const effectiveWebId = configured ? webClientId : PLACEHOLDER_CLIENT_ID;
+  const configured = Boolean(
+    Platform.OS === 'web' ||
+    (webClientId &&
+      (Platform.OS !== 'android' || androidClientId) &&
+      (Platform.OS !== 'ios' || iosClientId)),
+  );
+  const effectiveWebId = configured && webClientId ? webClientId : PLACEHOLDER_CLIENT_ID;
 
   // Cliente Android nativo: Google solo acepta el redirect reverso
   // com.googleusercontent.apps.<prefijo>:/oauth2redirect (el esquema de la
@@ -57,16 +64,11 @@ export const useGoogleAuth = () => {
   });
 
   const platformHint = useMemo(() => {
-    if (Platform.OS === 'android' && configured && !androidClientId) {
-      return 'En Android configura EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID y SHA-1 de firma.';
-    }
-    if (Platform.OS === 'ios' && configured && !iosClientId) {
-      return 'En iOS configura EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID.';
-    }
+    if (!configured) return t('auth.googleUnavailable');
     return null;
-  }, [configured]);
+  }, [configured, t]);
 
-  const clearError = useCallback(() => setError(null), []);
+  const clearError = useCallback(() => setError(null), [setError]);
 
   const signInWithGoogle = useCallback(async (): Promise<MigrationResult> => {
     if (inFlightRef.current) {
@@ -78,18 +80,18 @@ export const useGoogleAuth = () => {
         ok: false,
         uid: '',
         linked: false,
-        error: 'Google no configurado. Añade EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.',
+        error: t('auth.googleUnavailable'),
       };
       setError(result.error ?? null);
       return result;
     }
 
-    if (!request) {
+    if (Platform.OS !== 'web' && !request) {
       const result: MigrationResult = {
         ok: false,
         uid: '',
         linked: false,
-        error: 'Google aún se está preparando. Espera un segundo e inténtalo de nuevo.',
+        error: t('auth.googlePreparing'),
       };
       setError(result.error ?? null);
       return result;
@@ -99,6 +101,8 @@ export const useGoogleAuth = () => {
     setBusy(true);
     setError(null);
     try {
+      if (Platform.OS === 'web') return await signInWithGooglePopup();
+      if (!request) return cancelledResult();
       if (__DEV__) {
         console.log('[Google Auth] Starting auth flow with:', {
           clientId: request.clientId,
@@ -117,7 +121,7 @@ export const useGoogleAuth = () => {
           ok: false,
           uid: '',
           linked: false,
-          error: 'No se pudo completar el acceso con Google.',
+          error: t('auth.googleError'),
         };
         setError(result.error ?? null);
         return result;
@@ -150,8 +154,7 @@ export const useGoogleAuth = () => {
             ok: false,
             uid: '',
             linked: false,
-            error:
-              'No se pudo intercambiar el código con Google. Verifica tu conexión y configuración.',
+            error: t('auth.googleError'),
           };
           setError(result.error ?? null);
           return result;
@@ -163,7 +166,7 @@ export const useGoogleAuth = () => {
           ok: false,
           uid: '',
           linked: false,
-          error: 'No se recibió token de Google.',
+          error: t('auth.googleError'),
         };
         setError(result.error ?? null);
         return result;
@@ -174,23 +177,33 @@ export const useGoogleAuth = () => {
         setError(migration.error ?? null);
       }
       return migration;
-    } catch (err) {
+    } catch (error) {
+      reportError(new Error('auth/google/prompt-failed'));
+      const code = (error as { code?: string })?.code;
       const message =
-        err instanceof Error ? err.message : 'No se pudo completar el acceso con Google.';
+        code === 'auth/unauthorized-domain'
+          ? t('auth.unauthorizedDomain')
+          : code === 'auth/network-request-failed'
+            ? t('auth.networkError')
+            : code === 'auth/operation-not-allowed'
+              ? t('auth.providerUnavailable')
+              : code === 'auth/popup-blocked'
+                ? t('auth.popupBlocked')
+                : t('auth.googleError');
       setError(message);
       return { ok: false, uid: '', linked: false, error: message };
     } finally {
       inFlightRef.current = false;
       setBusy(false);
     }
-  }, [configured, promptAsync, request]);
+  }, [configured, promptAsync, request, t, setError, setBusy]);
 
   return useMemo(
     () => ({
       signInWithGoogle,
       busy,
       error,
-      ready: configured && request !== null,
+      ready: configured && (Platform.OS === 'web' || request !== null),
       configured,
       platformHint,
       clearError,
