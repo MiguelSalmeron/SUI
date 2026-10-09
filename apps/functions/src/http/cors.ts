@@ -16,7 +16,10 @@ export function setCorsHeaders(request: Request, response: Response): boolean {
   if (origin) response.set('Access-Control-Allow-Origin', origin);
   response.set('Vary', 'Origin');
   response.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  response.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-AppCheck');
+  response.set(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Firebase-AppCheck, Cache-Control, X-Requested-With',
+  );
   response.set('Access-Control-Max-Age', '3600');
   return true;
 }
