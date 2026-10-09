@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,8 +47,8 @@ export async function prepareApkDownloadPage() {
   }
 
   const appJson = JSON.parse(await readFile(resolve(mobileRoot, 'app.json'), 'utf8'));
-  const version = appJson.expo?.version?.trim() ?? '';
-  const versionCode = appJson.expo?.android?.versionCode ?? 0;
+  const version = String(appJson.expo?.version ?? '').trim();
+  const versionCode = String(appJson.expo?.android?.versionCode ?? 0);
 
   let cta = `<span class="cta" aria-disabled="true">Descárgala${downloadIcon}</span>`;
   let meta =
@@ -64,10 +65,15 @@ export async function prepareApkDownloadPage() {
       'Hay APK en dist/descargas pero app.json no declara versión: botón deshabilitado.',
     );
   } else if (apkExists) {
-    const digest = createHash('sha256')
-      .update(await readFile(apkPath))
-      .digest('hex')
-      .slice(0, 12);
+    // El APK pesa decenas de MB: el hash se calcula en streaming en vez de
+    // cargarlo entero en memoria.
+    const digest = await new Promise((resolveDigest, rejectDigest) => {
+      const hash = createHash('sha256');
+      createReadStream(apkPath)
+        .on('error', rejectDigest)
+        .on('data', (chunk) => hash.update(chunk))
+        .on('end', () => resolveDigest(hash.digest('hex').slice(0, 12)));
+    });
 
     cta = `<a class="cta" href="/descargas/sui.apk" download="sui-${escapeHtml(version)}.apk" data-version="${escapeHtml(version)}" data-version-code="${versionCode}">Descárgala${downloadIcon}</a>`;
     meta = [
