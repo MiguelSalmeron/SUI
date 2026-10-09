@@ -3,12 +3,7 @@ import type { Goal, Habit } from '@/shared/types/models';
 import type { DailySnapshot } from '../model/gamification';
 import { getDeviceId } from './storageKeys';
 import { loadLocalProductivity, writeLocalProductivity } from './localStore';
-import {
-  fingerprintValue,
-  metadataKey,
-  productivitySummary,
-  upsertById,
-} from './envelope';
+import { fingerprintValue, metadataKey, productivitySummary, upsertById } from './envelope';
 import type {
   ProductivityData,
   ProductivityEntityType,
@@ -115,10 +110,12 @@ const queueDeleted = (
 
 const isDefaultPreferences = (prefs?: UserPreferences): boolean => {
   if (!prefs) return true;
+  // Default de producto es claro y español; system se conserva como opción
+  // manual y también se trata como default para no sincronizar estado vacío.
   return (
-    (!prefs.theme || prefs.theme === 'system') &&
+    (!prefs.theme || prefs.theme === 'system' || prefs.theme === 'light') &&
     (!prefs.fontSize || prefs.fontSize === 'medium') &&
-    (!prefs.language || prefs.language === 'system') &&
+    (!prefs.language || prefs.language === 'system' || prefs.language === 'es') &&
     !prefs.notificationsEnabled
   );
 };

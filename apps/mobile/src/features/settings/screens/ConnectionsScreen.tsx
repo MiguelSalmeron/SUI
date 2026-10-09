@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ionicons } from '@/shared/ui/Ionicons';
-import { SuiLoader } from '@/shared/ui/SuiLoader';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { getMirrorQueueLength, useGoogleCalendar } from '@/features/calendar/public';
+import { getMirrorQueueLength } from '@/features/calendar/public';
+import { ConnectionCard } from '@/features/connections/public';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useI18n } from '@/shared/i18n/i18n';
+import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import {
   SCREEN_CONTENT_BOTTOM_PADDING,
   SPACING,
@@ -13,24 +13,39 @@ import {
   useAppTheme,
 } from '@/shared/theme/theme';
 import { ScreenIntro } from '@/shared/ui/ScreenIntro';
+import { CONNECTIONS, isConnected, type ConnectionDefinition } from '../connectionRegistry';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Connections'>;
 
-export const ConnectionsScreen = (_props: Props) => {
+/**
+ * Una tarjeta de provider más su estado propio.
+ *
+ * La cola de espejo y sus switches son de Calendar, no genéricos: Tasks no
+ * tiene cola (su espejo todavía no existe en el cliente) y mostrarle la de
+ * Calendar sería mentir. Por eso todo lo de espejo va detrás de `hasMirror`.
+ */
+const ConnectionSection = ({ definition }: { definition: ConnectionDefinition }) => {
   const theme = useAppTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
-  const { t, formatDate } = useI18n();
-  const calendar = useGoogleCalendar();
-  // Familia 4: sólo la acción que el usuario acaba de iniciar muestra indicador.
-  const connecting = calendar.status === 'connecting';
-  // Familia 3: sincronizar nunca bloquea ni esconde el control; el estado va en texto.
-  const syncing = calendar.status === 'syncing';
-  const needsReauth = calendar.connectionStatus === 'reauthRequired';
+  const sectionStyles = useMemo(() => createSectionStyles(theme), [theme]);
+  const mirrorStyles = useMemo(() => createMirrorStyles(theme), [theme]);
+  const provider = definition.useProvider();
+  const { t } = useI18n();
+  const hasMirror = provider.id === 'google-calendar';
+  // Espejo vive en el conector: mismo store que lee `useMirrorEffects`, así
+  // que mover los switches de pantalla no cambia el motor.
+  const mirrorGoalsEnabled = useSettingsStore((state) => state.mirrorGoalsEnabled);
+  const mirrorHabitsEnabled = useSettingsStore((state) => state.mirrorHabitsEnabled);
+  const setMirrorGoalsEnabled = useSettingsStore((state) => state.setMirrorGoalsEnabled);
+  const setMirrorHabitsEnabled = useSettingsStore((state) => state.setMirrorHabitsEnabled);
   const [mirrorPending, setMirrorPending] = useState(0);
+  const connected = isConnected(provider);
+  // Sin conexión no hay espejo a la vista: no se renderiza deshabilitado,
+  // simplemente no existe hasta conectar.
+  const showMirrorSwitches = connected && hasMirror;
 
   useEffect(() => {
     let active = true;
-    if (!calendar.connected) {
+    if (!hasMirror || !connected) {
       setMirrorPending(0);
       return;
     }
@@ -42,82 +57,79 @@ export const ConnectionsScreen = (_props: Props) => {
     return () => {
       active = false;
     };
-  }, [calendar.connected, calendar.status]);
+  }, [connected, hasMirror, provider.status]);
 
-  const actionLabel = needsReauth
-    ? t('connections.reconnect')
-    : calendar.connected
-      ? t('connections.sync')
-      : t('connections.connect');
+  return (
+    <View style={sectionStyles.section}>
+      <ConnectionCard
+        provider={provider}
+        icon={definition.icon}
+        statusDetail={
+          hasMirror && mirrorPending > 0
+            ? t('connections.mirrorPending', { count: mirrorPending })
+            : null
+        }
+        onDisconnect={connected ? () => void provider.disconnect() : undefined}
+      />
+      {showMirrorSwitches ? (
+        <View style={mirrorStyles.card}>
+          <View style={mirrorStyles.row}>
+            <View style={mirrorStyles.copy}>
+              <Text style={mirrorStyles.label}>{t('settings.mirrorGoals')}</Text>
+              <Text style={mirrorStyles.description}>{t('settings.mirrorGoalsDescription')}</Text>
+            </View>
+            <Switch
+              value={mirrorGoalsEnabled}
+              onValueChange={setMirrorGoalsEnabled}
+              accessibilityLabel={t('settings.mirrorGoals')}
+            />
+          </View>
+          <View style={mirrorStyles.row}>
+            <View style={mirrorStyles.copy}>
+              <Text style={mirrorStyles.label}>{t('settings.mirrorHabits')}</Text>
+              <Text style={mirrorStyles.description}>{t('settings.mirrorHabitsDescription')}</Text>
+            </View>
+            <Switch
+              value={mirrorHabitsEnabled}
+              onValueChange={setMirrorHabitsEnabled}
+              accessibilityLabel={t('settings.mirrorHabits')}
+            />
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+export const ConnectionsScreen = (_props: Props) => {
+  const theme = useAppTheme();
+  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { t } = useI18n();
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <ScreenIntro title={t('connections.title')} subtitle={t('connections.subtitle')} />
-      <View style={styles.card}>
-        <View style={styles.icon}>
-          <Ionicons name="logo-google" size={24} color={theme.colors.primary} />
-        </View>
-        <View style={styles.copy}>
-          <Text style={styles.title}>{t('connections.googleCalendar')}</Text>
-          <Text style={styles.meta}>
-            {calendar.connected ? t('connections.connected') : t('connections.notConnected')} ·{' '}
-            {t('connections.mirrorActive')}
-          </Text>
-          {syncing ? <Text style={styles.detail}>{t('connections.syncing')}</Text> : null}
-          {calendar.connected && mirrorPending > 0 ? (
-            <Text style={styles.detail}>
-              {t('connections.mirrorPending', { count: mirrorPending })}
-            </Text>
-          ) : null}
-          {calendar.lastSyncedAt ? (
-            <Text style={styles.detail}>
-              {formatDate(new Date(calendar.lastSyncedAt), {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              })}
-            </Text>
-          ) : null}
-          {needsReauth ? <Text style={styles.error}>{t('connections.reauthHint')}</Text> : null}
-          {calendar.platformHint ? (
-            <Text style={styles.detail}>{calendar.platformHint}</Text>
-          ) : null}
-          {calendar.error && !needsReauth ? (
-            <Text style={styles.error}>{calendar.error}</Text>
-          ) : null}
-        </View>
-        {connecting ? (
-          <SuiLoader color={theme.colors.onPrimaryContainer} />
-        ) : (
-          <TouchableOpacity
-            style={[styles.action, syncing && styles.actionDisabled]}
-            onPress={() =>
-              void (calendar.connected && !needsReauth ? calendar.sync() : calendar.connect())
-            }
-            disabled={syncing}
-            accessibilityRole="button"
-            accessibilityLabel={actionLabel}
-            accessibilityState={{ busy: syncing, disabled: syncing }}
-          >
-            <Text style={styles.actionText}>{actionLabel}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-      {calendar.connected ? (
-        <TouchableOpacity style={styles.disconnect} onPress={() => void calendar.disconnect()}>
-          <Text style={styles.disconnectText}>{t('connections.disconnect')}</Text>
-        </TouchableOpacity>
-      ) : null}
+      {CONNECTIONS.filter((definition) => definition.enabled()).map((definition) => (
+        <ConnectionSection key={definition.id} definition={definition} />
+      ))}
     </ScrollView>
   );
 };
 
-const createStyles = ({ colors, radius, type }: AppTheme) =>
+const createStyles = ({ colors }: AppTheme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: { padding: SPACING.lg, paddingBottom: SCREEN_CONTENT_BOTTOM_PADDING },
+  });
+
+const createSectionStyles = (_theme: AppTheme) =>
+  StyleSheet.create({
+    section: { marginBottom: SPACING.md },
+  });
+
+const createMirrorStyles = ({ colors, radius, type }: AppTheme) =>
+  StyleSheet.create({
     card: {
-      flexDirection: 'row',
-      alignItems: 'center',
       backgroundColor: colors.surfaceContainer,
       borderWidth: 1,
       borderColor: colors.outlineVariant,
@@ -125,29 +137,8 @@ const createStyles = ({ colors, radius, type }: AppTheme) =>
       padding: SPACING.md,
       gap: SPACING.md,
     },
-    icon: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: colors.primaryContainer,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
+    row: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
     copy: { flex: 1 },
-    title: { ...type.titleMd, color: colors.onSurface },
-    meta: { ...type.bodySm, color: colors.onSurfaceVariant },
-    detail: { ...type.labelXs, color: colors.onSurfaceVariant, marginTop: 2 },
-    error: { ...type.bodySm, color: colors.error, marginTop: SPACING.xs },
-    action: {
-      minHeight: 44,
-      paddingHorizontal: SPACING.md,
-      borderRadius: radius.full,
-      backgroundColor: colors.primaryContainer,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    actionDisabled: { opacity: 0.55 },
-    actionText: { ...type.labelMd, color: colors.onPrimaryContainer },
-    disconnect: { alignSelf: 'center', marginTop: SPACING.lg, padding: SPACING.md },
-    disconnectText: { ...type.labelLg, color: colors.error },
+    label: { ...type.titleMd, color: colors.onSurface },
+    description: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: 1 },
   });

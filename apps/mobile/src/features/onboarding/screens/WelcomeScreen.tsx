@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/shared/navigation/types';
@@ -12,6 +11,7 @@ import {
   type AppTheme,
   useAppTheme,
 } from '@/shared/theme/theme';
+import { SuiDoodle, type SuiDoodleVariant } from '@/shared/ui/SuiDoodle';
 import { SuiMark } from '@/shared/ui/SuiMark';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { MOTION } from '@/shared/ui/motion/motionTokens';
@@ -27,7 +27,6 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
 
 export const WelcomeScreen = ({ navigation }: Props) => {
   const theme = useAppTheme();
-  const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { locale, t } = useI18n();
@@ -41,6 +40,8 @@ export const WelcomeScreen = ({ navigation }: Props) => {
   const transition = useRef<Animated.CompositeAnimation | null>(null);
   const pendingStep = useRef<number | null>(null);
   const [transitioning, setTransitioning] = useState(false);
+  const [preparedStep, setPreparedStep] = useState<number | null>(null);
+  const preparation = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scroll = useRef<ScrollView>(null);
 
   const changeStep = useCallback(
@@ -52,6 +53,8 @@ export const WelcomeScreen = ({ navigation }: Props) => {
         setUserIntention(selectedIntention);
       }
       const finish = () => {
+        if (preparation.current !== null) clearTimeout(preparation.current);
+        setPreparedStep(null);
         goToStep(step);
         exit.setValue(1);
         pendingStep.current = null;
@@ -62,6 +65,7 @@ export const WelcomeScreen = ({ navigation }: Props) => {
         finish();
         return;
       }
+      preparation.current = setTimeout(() => setPreparedStep(step), MOTION.durations.quick - 60);
       transition.current = Animated.timing(exit, {
         toValue: 0,
         duration: MOTION.durations.quick,
@@ -78,6 +82,8 @@ export const WelcomeScreen = ({ navigation }: Props) => {
   useEffect(() => {
     if (reduceMotion === true && pendingStep.current !== null) {
       transition.current?.stop();
+      if (preparation.current !== null) clearTimeout(preparation.current);
+      setPreparedStep(null);
       goToStep(pendingStep.current);
       pendingStep.current = null;
       exit.setValue(1);
@@ -85,7 +91,13 @@ export const WelcomeScreen = ({ navigation }: Props) => {
     }
   }, [exit, goToStep, reduceMotion]);
 
-  useEffect(() => () => transition.current?.stop(), []);
+  useEffect(
+    () => () => {
+      transition.current?.stop();
+      if (preparation.current !== null) clearTimeout(preparation.current);
+    },
+    [],
+  );
   useEffect(() => {
     recordTelemetry('onboarding.step_view', { step: currentStep });
   }, [currentStep]);
@@ -108,6 +120,7 @@ export const WelcomeScreen = ({ navigation }: Props) => {
     setUserIntention(selectedIntention);
   };
   const handleOpenAuth = (route: 'Login' | 'Register') => {
+    if (pendingStep.current !== null) return;
     recordConsent();
     recordTelemetry('onboarding.account_open', { route });
     navigation.navigate(route);
@@ -121,7 +134,16 @@ export const WelcomeScreen = ({ navigation }: Props) => {
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: Math.max(insets.top, SPACING.xs) }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          paddingTop: Math.max(insets.top, SPACING.xs),
+          paddingLeft: insets.left,
+          paddingRight: insets.right,
+        },
+      ]}
+    >
       <View style={styles.topBar}>
         {currentStep > 0 ? (
           <OnboardingButton
@@ -150,59 +172,83 @@ export const WelcomeScreen = ({ navigation }: Props) => {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View
-          style={[
-            styles.stepContainer,
-            {
-              opacity: exit,
-              transform: [
-                { translateX: exit.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
-              ],
-              pointerEvents: transitioning ? 'none' : 'auto',
-            },
-          ]}
-          accessibilityElementsHidden={transitioning}
-          importantForAccessibility={transitioning ? 'no-hide-descendants' : 'auto'}
-        >
-          {currentStep === 0 ? (
-            <View key="welcome">
-              <OnboardingEntrance>
-                <View style={styles.brandBlock}>
-                  <SuiMark variant="isologo" size={48} accessible />
-                </View>
-              </OnboardingEntrance>
-              <OnboardingEntrance delay={90}>
-                <Text style={styles.title}>{t('brand.tagline')}</Text>
-                <Text style={styles.subtitle}>{t('welcome.subtitle')}</Text>
-              </OnboardingEntrance>
-              <IntentionPicker
-                selected={selectedIntention}
-                onSelect={setSelectedIntention}
-                onConfirm={() => changeStep(1)}
-                busy={transitioning}
-                active={focused}
+        {[currentStep, ...(preparedStep === null ? [] : [preparedStep])].map((step) => (
+          <Animated.View
+            key={step}
+            style={[
+              styles.stepContainer,
+              {
+                opacity: step === currentStep ? exit : 0,
+                transform: [
+                  { translateX: exit.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
+                ],
+                pointerEvents: transitioning || step !== currentStep ? 'none' : 'auto',
+              },
+              step !== currentStep && styles.preparedStep,
+            ]}
+            accessibilityElementsHidden={transitioning || step !== currentStep}
+            importantForAccessibility={
+              transitioning || step !== currentStep ? 'no-hide-descendants' : 'auto'
+            }
+          >
+            {step === 0 ? (
+              <View key="welcome">
+                <OnboardingEntrance>
+                  <View style={styles.brandBlock}>
+                    <View
+                      style={styles.mosaic}
+                      pointerEvents="none"
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {(['path', 'rhythm', 'calendar', 'sprout'] as SuiDoodleVariant[]).map(
+                        (variant, index) => (
+                          <OnboardingEntrance key={variant} delay={index * 90}>
+                            <View style={styles.mosaicTile}>
+                              <SuiDoodle variant={variant} size={48} />
+                            </View>
+                          </OnboardingEntrance>
+                        ),
+                      )}
+                    </View>
+                    <SuiMark variant="isologo" size={64} accessible />
+                  </View>
+                </OnboardingEntrance>
+                <OnboardingEntrance delay={90}>
+                  <Text style={styles.title}>{t('brand.tagline')}</Text>
+                  <Text style={styles.subtitle}>{t('welcome.subtitle')}</Text>
+                </OnboardingEntrance>
+                <IntentionPicker
+                  selected={selectedIntention}
+                  onSelect={setSelectedIntention}
+                  onConfirm={() => changeStep(1)}
+                  busy={transitioning}
+                />
+                <OnboardingEntrance delay={270}>
+                  <OnboardingButton
+                    style={styles.loginLink}
+                    disabled={transitioning}
+                    onPress={() => handleOpenAuth('Login')}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t('welcome.alreadyHaveAccountPrompt')} ${t('welcome.loginAction')}`}
+                  >
+                    <Text style={styles.subtitle}>
+                      {t('welcome.alreadyHaveAccountPrompt')}{' '}
+                      <Text style={styles.linkText}>{t('welcome.loginAction')}</Text>
+                    </Text>
+                  </OnboardingButton>
+                </OnboardingEntrance>
+              </View>
+            ) : (
+              <AccountDecisionView
+                key="account"
+                onContinueLocal={handleContinueLocal}
+                onOpenRegister={() => handleOpenAuth('Register')}
+                onOpenLogin={() => handleOpenAuth('Login')}
               />
-              <OnboardingButton
-                style={styles.loginLink}
-                onPress={() => handleOpenAuth('Login')}
-                accessibilityRole="button"
-                accessibilityLabel={`${t('welcome.alreadyHaveAccountPrompt')} ${t('welcome.loginAction')}`}
-              >
-                <Text style={styles.subtitle}>
-                  {t('welcome.alreadyHaveAccountPrompt')}{' '}
-                  <Text style={styles.linkText}>{t('welcome.loginAction')}</Text>
-                </Text>
-              </OnboardingButton>
-            </View>
-          ) : (
-            <AccountDecisionView
-              key="account"
-              onContinueLocal={handleContinueLocal}
-              onOpenRegister={() => handleOpenAuth('Register')}
-              onOpenLogin={() => handleOpenAuth('Login')}
-            />
-          )}
-        </Animated.View>
+            )}
+          </Animated.View>
+        ))}
       </ScrollView>
     </View>
   );
@@ -231,7 +277,29 @@ const createStyles = ({ colors, radius, type }: AppTheme) =>
     scrollContainer: { flex: 1 },
     scrollContent: { flexGrow: 1, paddingHorizontal: SPACING.md, justifyContent: 'center' },
     stepContainer: { width: '100%', maxWidth: SCREEN_MAX_CONTENT_WIDTH, alignSelf: 'center' },
+    preparedStep: { position: 'absolute', top: 0, left: 0, right: 0 },
+    mosaic: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      opacity: 0.22,
+    },
+    mosaicTile: {
+      width: 56,
+      height: 72,
+      borderRadius: radius.lg,
+      backgroundColor: colors.primaryContainer,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     brandBlock: {
+      height: 128,
+      justifyContent: 'center',
       alignItems: 'center',
     },
     title: {

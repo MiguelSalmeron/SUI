@@ -1,7 +1,7 @@
 export const connections = {
   es: {
-    'connections.title': 'Conexiones',
-    'connections.subtitle': 'Conecta servicios sólo cuando los necesites.',
+    'connections.title': 'Conectores',
+    'connections.subtitle': 'Conectá las apps que usás, sólo cuando las necesités.',
     'connections.googleCalendar': 'Google Calendar',
     'connections.readOnly': 'Sólo lectura',
     'connections.connect': 'Conectar',
@@ -27,14 +27,13 @@ export const connections = {
     'connections.reconnect': 'Actualizar permisos',
     'connections.reauthHint':
       'Tus permisos cambiaron o caducaron. Actualízalos para seguir espejando.',
-    'connections.mirrorActive': 'Crea tus metas y hábitos en tu Google Calendar',
     'connections.mirrorPending': '{count} pendientes de espejar',
     'connections.androidConfig': 'Configura Client ID Android y SHA-1 antes del lanzamiento.',
     'connections.iosConfig': 'Configura Client ID iOS antes del lanzamiento.',
   },
   en: {
-    'connections.title': 'Connections',
-    'connections.subtitle': 'Connect services only when you need them.',
+    'connections.title': 'Connectors',
+    'connections.subtitle': 'Connect the apps you use, only when you need them.',
     'connections.googleCalendar': 'Google Calendar',
     'connections.readOnly': 'Read only',
     'connections.connect': 'Connect',
@@ -57,7 +56,6 @@ export const connections = {
     'connections.reauthRequired': 'Google Calendar session expired. Please reconnect.',
     'connections.reconnect': 'Update permissions',
     'connections.reauthHint': 'Your permissions changed or expired. Update them to keep mirroring.',
-    'connections.mirrorActive': 'Creates your goals and habits in your Google Calendar',
     'connections.mirrorPending': '{count} pending to mirror',
     'connections.androidConfig': 'Configure the Android Client ID and SHA-1 before release.',
     'connections.iosConfig': 'Configure the iOS Client ID before release.',

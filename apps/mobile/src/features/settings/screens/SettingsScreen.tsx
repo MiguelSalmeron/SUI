@@ -1,13 +1,12 @@
-import React, { useContext, useMemo, useState } from 'react';
 import { IdentitySheet } from '../components/IdentitySheet';
 import { Avatar } from '@/shared/ui/Avatar';
 import { defaultIdentity, useIdentityStore } from '@/shared/identity/useIdentityStore';
 import { removeLocalPhoto } from '@/shared/infrastructure/profile/localPhoto';
+import React, { useContext, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Alert,
   ScrollView,
-  Share,
   StyleSheet,
   Switch,
   Text,
@@ -29,16 +28,12 @@ import {
 import { clearGoogleEventsCache } from '@/features/calendar/public';
 import { useIntroStore } from '@/features/onboarding/public';
 import { auth } from '@/shared/infrastructure/firebase/firebase';
-import {
-  clearLocalProductivity,
-  useProductivityStore,
-  type ProductivityState,
-} from '@/shared/domain/productivity/public';
+import { clearLocalProductivity, useProductivityStore } from '@/shared/domain/productivity/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
+import { reportError } from '@/shared/observability/telemetry';
 import {
   cancelAllAccountabilityNotifications,
   clearAccountability,
-  exportAccountability,
   useAccountabilityStore,
 } from '@/features/accountability/public';
 import {
@@ -71,36 +66,6 @@ import {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 type IconName = keyof typeof Ionicons.glyphMap;
-
-export type AccountSyncState =
-  | 'cloud'
-  | 'pending'
-  | 'local'
-  | 'localRegistered'
-  | 'offline'
-  | 'error'
-  | 'syncing';
-
-/**
- * Estado de cuenta visible en Ajustes.
- *
- * Sin red (`offline`) se avisa que todo sigue guardado acá, incluso sin
- * cuenta. Sin respaldo (`cloudActive` falso) nunca se muestra error de nube:
- * con cuenta registrada se avisa que el respaldo sigue sin activarse, sin
- * cuenta es vida local. Nunca expone términos internos.
- */
-export const resolveAccountSyncState = (
-  syncStatus: ProductivityState['syncStatus'],
-  cloudActive: boolean,
-  accountMode: 'local' | 'registered',
-): AccountSyncState => {
-  if (syncStatus === 'offline') return 'offline';
-  if (!cloudActive) return accountMode === 'registered' ? 'localRegistered' : 'local';
-  if (syncStatus === 'error') return 'error';
-  if (syncStatus === 'pending') return 'pending';
-  if (syncStatus === 'syncing') return 'syncing';
-  return 'cloud';
-};
 
 type RowProps = {
   icon: IconName;
@@ -186,6 +151,11 @@ export const SettingsScreen = ({ navigation }: Props) => {
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState('');
+  const [deleteVisible, setDeleteVisible] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [accountNotice, setAccountNotice] = useState('');
+  const accountActionRef = useRef(false);
   const [selection, setSelection] = useState<'theme' | 'font' | 'language' | null>(null);
   const [notificationConfirmVisible, setNotificationConfirmVisible] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
@@ -224,43 +194,9 @@ export const SettingsScreen = ({ navigation }: Props) => {
     }
   };
 
-  const accountState = resolveAccountSyncState(home.syncStatus, cloudActive, accountMode);
-  const syncLabel =
-    accountState === 'cloud'
-      ? t('settings.accountCloud')
-      : accountState === 'pending'
-        ? t('settings.accountPending')
-        : accountState === 'offline'
-          ? t('settings.accountOffline')
-          : accountState === 'error'
-            ? t('settings.accountError')
-            : accountState === 'syncing'
-              ? t('settings.accountSyncing')
-              : accountState === 'localRegistered'
-                ? t('settings.accountLocalRegistered')
-                : t('settings.accountLocal');
-  const syncDescription =
-    accountState === 'cloud'
-      ? t('settings.accountCloudDescription')
-      : accountState === 'pending'
-        ? t('settings.accountPendingDescription')
-        : accountState === 'syncing'
-          ? t('settings.accountSyncingDescription')
-          : accountState === 'offline'
-            ? t('settings.accountOfflineDescription')
-            : accountState === 'error'
-              ? t('settings.accountErrorDescription')
-              : accountState === 'localRegistered'
-                ? t('settings.accountLocalRegisteredDescription')
-                : t('settings.accountLocalDescription');
-  const syncIcon: IconName =
-    accountState === 'cloud'
-      ? 'cloud-done-outline'
-      : accountState === 'pending' || accountState === 'syncing'
-        ? 'cloud-upload-outline'
-        : accountState === 'offline' || accountState === 'error'
-          ? 'cloud-offline-outline'
-          : 'phone-portrait-outline';
+  // Única mención de respaldo: sólo si el respaldo está activo de verdad
+  // y falló. Los demás estados de nube no se anuncian en esta pantalla.
+  const showBackupError = cloudActive && home.syncStatus === 'error';
   const themeLabel =
     mode === 'system' ? t('common.system') : mode === 'dark' ? t('common.dark') : t('common.light');
   const fontLabel =
@@ -276,41 +212,41 @@ export const SettingsScreen = ({ navigation }: Props) => {
         ? t('common.spanish')
         : t('common.english');
 
-  const exportData = async () => {
-    const accountability = await exportAccountability(user?.uid ?? null);
-    const payload = JSON.stringify(
-      {
-        exportedAt: new Date().toISOString(),
-        schemaVersion: 8,
-        goals: home.goals,
-        habits: home.habits,
-        weeklyHistory: home.weeklyHistory,
-        accountability,
-      },
-      null,
-      2,
-    );
-    await Share.share({ title: 'Sui data export', message: payload });
-  };
-
   const performLogout = async () => {
+    if (accountActionRef.current) return;
+    accountActionRef.current = true;
     setLogoutError('');
     setLogoutBusy(true);
     try {
       await signOutCurrentUser();
       useIdentityStore.getState().switchOwner(null);
-      await cancelAllAccountabilityNotifications();
-      await useAccountabilityStore.getState().handleAuthUserChanged(null);
-      await cancelAllEngagementNotifications();
-      await useEngagementStore.getState().handleAuthUserChanged(null);
-      await clearGoogleEventsCache();
+      const cleanup = [
+        ['accountability-notifications', () => cancelAllAccountabilityNotifications()],
+        [
+          'accountability-session',
+          () => useAccountabilityStore.getState().handleAuthUserChanged(null),
+        ],
+        ['engagement-notifications', () => cancelAllEngagementNotifications()],
+        ['engagement-session', () => useEngagementStore.getState().handleAuthUserChanged(null)],
+        ['calendar-cache', () => clearGoogleEventsCache()],
+      ] as const;
+      const results = await Promise.allSettled(
+        cleanup.map(([, run]) => Promise.resolve().then<unknown>(() => run())),
+      );
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          reportError(new Error(`auth/logout/${cleanup[index][0]}`));
+        }
+      });
       await home.clearState({ preserveStorage: true });
       resetIntro();
       setLogoutVisible(false);
       navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
     } catch {
-      setLogoutBusy(false);
       setLogoutError(t('settings.logoutError'));
+    } finally {
+      accountActionRef.current = false;
+      setLogoutBusy(false);
     }
   };
 
@@ -320,41 +256,52 @@ export const SettingsScreen = ({ navigation }: Props) => {
   };
 
   const performDelete = async () => {
-    const deletionOwner = useIdentityStore.getState().owner;
-    const photoUri = useIdentityStore.getState().identity.localPhotoUri;
-    const current = auth.currentUser;
-    const currentUid = current?.uid;
-    if (current && !current.isAnonymous) {
-      await deleteRegisteredAccount();
-    } else if (current) {
-      await deleteAnonymousUser();
+    if (accountActionRef.current) return;
+    accountActionRef.current = true;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      const deletionOwner = useIdentityStore.getState().owner;
+      const photoUri = useIdentityStore.getState().identity.localPhotoUri;
+      const current = auth.currentUser;
+      const currentUid = current?.uid;
+      if (current && !current.isAnonymous) {
+        await deleteRegisteredAccount();
+        await signOutCurrentUser();
+      } else if (current) {
+        await deleteAnonymousUser();
+      }
+      useIdentityStore.getState().reset(deletionOwner);
+      await removeLocalPhoto(photoUri);
+      await clearGoogleEventsCache();
+      await cancelAllAccountabilityNotifications();
+      await clearAccountability(currentUid ?? null);
+      await clearEngagement(currentUid ?? null);
+      if (currentUid) {
+        await clearLocalProductivity(currentUid);
+      }
+      await home.clearState();
+      resetIntro();
+      setDeleteVisible(false);
+      navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      setDeleteError(
+        code === 'account-deletion-unavailable'
+          ? t('settings.deleteUnavailable')
+          : code === 'account-deletion-unauthorized'
+            ? t('settings.deleteUnauthorized')
+            : t('settings.deleteError'),
+      );
+    } finally {
+      accountActionRef.current = false;
+      setDeleteBusy(false);
     }
-    useIdentityStore.getState().reset(deletionOwner);
-    await removeLocalPhoto(photoUri);
-    await clearGoogleEventsCache();
-    await cancelAllAccountabilityNotifications();
-    await clearAccountability(currentUid ?? null);
-    await clearEngagement(currentUid ?? null);
-    if (currentUid) {
-      await clearLocalProductivity(currentUid);
-    }
-    await home.clearState();
-    resetIntro();
-    navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
   };
 
   const confirmDelete = () => {
-    Alert.alert(t('settings.delete'), t('settings.deleteConfirm'), [
-      { text: t('settings.cancel'), style: 'cancel' },
-      {
-        text: t('settings.deleteAction'),
-        style: 'destructive',
-        onPress: () =>
-          void performDelete().catch(() =>
-            Alert.alert(t('settings.delete'), t('auth.genericError')),
-          ),
-      },
-    ]);
+    setDeleteError('');
+    setDeleteVisible(true);
   };
 
   const refreshVerification = async () => {
@@ -370,13 +317,13 @@ export const SettingsScreen = ({ navigation }: Props) => {
         }
         setSyncEnabled(true);
         await home.syncNow();
-        Alert.alert(t('settings.verifyEmail'), t('settings.verificationActive'));
+        setAccountNotice(t('settings.verificationActive'));
         return;
       }
       await resendVerificationEmail();
-      Alert.alert(t('settings.verifyEmail'), t('settings.verificationSent'));
+      setAccountNotice(t('settings.verificationSent'));
     } catch {
-      Alert.alert(t('settings.verifyEmail'), t('auth.genericError'));
+      setAccountNotice(t('auth.genericError'));
     }
   };
 
@@ -384,9 +331,9 @@ export const SettingsScreen = ({ navigation }: Props) => {
     if (!user?.email) return;
     try {
       await requestPasswordResetForCurrentUser();
-      Alert.alert(t('settings.changePassword'), t('settings.passwordResetSent'));
+      setAccountNotice(t('settings.passwordResetSent'));
     } catch {
-      Alert.alert(t('settings.changePassword'), t('auth.genericError'));
+      setAccountNotice(t('auth.genericError'));
     }
   };
 
@@ -415,7 +362,19 @@ export const SettingsScreen = ({ navigation }: Props) => {
           />
         </Section>
 
-        <Section title={t('settings.general')}>
+        <Section title={t('settings.preferences')}>
+          <SettingsRow
+            icon="chatbubble-outline"
+            label={t('settings.contextualHome')}
+            description={t('settings.contextualHomeDescription')}
+            right={
+              <Switch
+                value={settings.contextualHomeEnabled}
+                onValueChange={settings.setContextualHomeEnabled}
+                accessibilityLabel={t('settings.contextualHome')}
+              />
+            }
+          />
           <SettingsRow
             icon="notifications-outline"
             label={t('settings.notifications')}
@@ -437,12 +396,6 @@ export const SettingsScreen = ({ navigation }: Props) => {
               {notificationNotice}
             </Text>
           ) : null}
-          <SettingsRow
-            icon="extension-puzzle-outline"
-            label={t('settings.connections')}
-            description={t('settings.connectionsDescription')}
-            onPress={() => navigation.navigate('Connections')}
-          />
           {PRODUCT_CONFIG.accountabilityEnabled ? (
             <SettingsRow
               icon="flag-outline"
@@ -451,30 +404,6 @@ export const SettingsScreen = ({ navigation }: Props) => {
               onPress={() => navigation.navigate('AccountabilitySettings')}
             />
           ) : null}
-          <SettingsRow
-            icon="calendar-outline"
-            label={t('settings.mirrorGoals')}
-            description={t('settings.mirrorGoalsDescription')}
-            right={
-              <Switch
-                value={settings.mirrorGoalsEnabled}
-                onValueChange={settings.setMirrorGoalsEnabled}
-                accessibilityLabel={t('settings.mirrorGoals')}
-              />
-            }
-          />
-          <SettingsRow
-            icon="repeat-outline"
-            label={t('settings.mirrorHabits')}
-            description={t('settings.mirrorHabitsDescription')}
-            right={
-              <Switch
-                value={settings.mirrorHabitsEnabled}
-                onValueChange={settings.setMirrorHabitsEnabled}
-                accessibilityLabel={t('settings.mirrorHabits')}
-              />
-            }
-          />
         </Section>
 
         {PRODUCT_CONFIG.engagementEnabled ? (
@@ -483,8 +412,34 @@ export const SettingsScreen = ({ navigation }: Props) => {
           </Section>
         ) : null}
 
+        <Section title={t('settings.connections')}>
+          <SettingsRow
+            icon="extension-puzzle-outline"
+            label={t('settings.connectionsDescription')}
+            onPress={() => navigation.navigate('Connections')}
+          />
+        </Section>
+
         <Section title={t('settings.account')}>
-          <SettingsRow icon={syncIcon} label={syncLabel} description={syncDescription} />
+          {accountNotice ? (
+            <Text style={styles.notice} accessibilityLiveRegion="polite">
+              {accountNotice}
+            </Text>
+          ) : null}
+          {accountMode === 'local' ? (
+            <SettingsRow
+              icon="phone-portrait-outline"
+              label={t('settings.accountLocal')}
+              description={t('settings.accountLocalDescription')}
+            />
+          ) : null}
+          {showBackupError ? (
+            <SettingsRow
+              icon="cloud-offline-outline"
+              label={t('settings.accountError')}
+              description={t('settings.accountErrorDescription')}
+            />
+          ) : null}
           {accountMode === 'local' ? (
             <SettingsRow
               icon="shield-checkmark-outline"
@@ -520,7 +475,7 @@ export const SettingsScreen = ({ navigation }: Props) => {
             right={
               <Avatar
                 name={profileName}
-                source={identity.localPhotoUri || identity.photoUrl}
+                source={identity.localPhotoUri || identity.photoUrl || user?.photoURL || undefined}
                 accentColor={identity.accentColor}
                 detail={identity.detail}
               />
@@ -529,13 +484,7 @@ export const SettingsScreen = ({ navigation }: Props) => {
         </Section>
 
         <Section title={t('settings.privacy')}>
-          <SettingsRow
-            icon="download-outline"
-            label={t('settings.export')}
-            description={t('settings.exportDescription')}
-            onPress={() => void exportData()}
-          />
-          {accountMode === 'registered' ? (
+          {accountMode === 'registered' || (user && !user.isAnonymous) ? (
             <SettingsRow
               icon="log-out-outline"
               label={t('settings.logout')}
@@ -560,6 +509,7 @@ export const SettingsScreen = ({ navigation }: Props) => {
         />
       ) : null}
       <ConfirmModal
+        testID="logout-confirm"
         visible={logoutVisible}
         title={t('settings.logout')}
         message={t('settings.logoutConfirm')}
@@ -572,6 +522,22 @@ export const SettingsScreen = ({ navigation }: Props) => {
         onCancel={() => {
           setLogoutVisible(false);
           setLogoutError('');
+        }}
+      />
+      <ConfirmModal
+        testID="delete-confirm"
+        visible={deleteVisible}
+        title={t('settings.delete')}
+        message={t('settings.deleteConfirm')}
+        confirmLabel={t('settings.deleteAction')}
+        cancelLabel={t('settings.cancel')}
+        destructive
+        busy={deleteBusy}
+        error={deleteError}
+        onConfirm={() => void performDelete()}
+        onCancel={() => {
+          setDeleteVisible(false);
+          setDeleteError('');
         }}
       />
       <ConfirmModal

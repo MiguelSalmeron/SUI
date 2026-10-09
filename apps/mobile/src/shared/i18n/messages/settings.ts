@@ -1,5 +1,8 @@
 export const settings = {
   es: {
+    'settings.contextualHome': 'Sui en Inicio',
+    'settings.contextualHomeDescription':
+      'Una sugerencia breve según tu día. Respeta horas tranquilas y descanso; sin notificaciones.',
     'settings.identityAvatar': 'Avatar de {name}',
     'settings.identity': 'Tu identidad',
     'settings.identityChangePhoto': 'Cambiar foto',
@@ -12,6 +15,8 @@ export const settings = {
     'settings.identitySyncError':
       'Guardado en dispositivo. No se pudo sincronizar; probá de nuevo.',
     'settings.identityRetry': 'Reintentar',
+    'settings.identityConfigError':
+      'El respaldo de foto no está disponible ahorita. Revisá tu conexión o probá más tarde.',
     'settings.identityColor': 'Color',
     'settings.identityDetail': 'Detalle',
     'settings.identityDetail.generated': 'Ninguno',
@@ -31,19 +36,15 @@ export const settings = {
 
     'settings.language': 'Idioma',
     'settings.languageDescription': 'Idioma de la interfaz',
-    'settings.localData': 'Datos locales',
-    'settings.localDataDescription': 'Permanecen en este dispositivo',
-    'settings.cloudData': 'En la nube',
-    'settings.cloudDataDescription': 'Respaldo activo en tu cuenta',
-    'settings.connections': 'Conexiones',
-    'settings.connectionsDescription': 'Calendarios y servicios externos',
+    'settings.connections': 'Conectores',
+    'settings.connectionsDescription': 'Google Calendar',
     'settings.mirrorGoals': 'Espejar metas en Google',
     'settings.mirrorGoalsDescription': 'Metas con fecha aparecen en tu calendario Sui',
     'settings.mirrorHabits': 'Espejar hábitos con horario',
     'settings.mirrorHabitsDescription': 'Solo hábitos con hora fija, como eventos recurrentes',
     'settings.appearance': 'Apariencia',
-    'settings.general': 'General',
-    'settings.account': 'Cuenta y datos',
+    'settings.preferences': 'Preferencias',
+    'settings.account': 'Cuenta',
     'settings.privacy': 'Privacidad',
     'settings.theme': 'Tema',
     'settings.textSize': 'Tamaño de texto',
@@ -68,8 +69,6 @@ export const settings = {
     'settings.changePassword': 'Cambiar contraseña',
     'settings.changePasswordDescription': 'Recibe un enlace seguro en tu correo',
     'settings.passwordResetSent': 'Enviamos el enlace para cambiar tu contraseña.',
-    'settings.export': 'Exportar mis datos',
-    'settings.exportDescription': 'Comparte una copia JSON de tus datos locales',
     'settings.logout': 'Cerrar sesión',
     'settings.logoutConfirm':
       'Cerrarás sesión en este dispositivo. Los datos de tu cuenta se conservan en la nube.',
@@ -78,34 +77,29 @@ export const settings = {
     'settings.deleteConfirm':
       'Esta acción elimina cuenta, datos cloud y copia local. No se puede deshacer.',
     'settings.deleteAction': 'Eliminar definitivamente',
+    'settings.deleteUnavailable':
+      'El borrado no está disponible en esta versión. Actualizá Sui e intentá de nuevo.',
+    'settings.deleteUnauthorized':
+      'No se pudo autorizar el borrado. Volvé a iniciar sesión e intentá de nuevo.',
+    'settings.deleteError':
+      'No se pudo completar el borrado. Revisá tu conexión e intentá de nuevo.',
     'settings.cancel': 'Cancelar',
-    'settings.syncPending': 'Pendiente de sincronizar',
-    'settings.syncing': 'Sincronizando',
-    'settings.syncError': 'Error de sincronización',
-    // Estado de cuenta por separado: cada etiqueta explica su consecuencia
-    // sin usar términos internos (outbox, CAS, epoch).
-    'settings.accountCloud': 'En la nube',
-    'settings.accountCloudDescription': 'Respaldado. Podés entrar desde otro teléfono.',
-    'settings.accountPending': 'Pendiente de subir',
-    'settings.accountPendingDescription': 'Tenés cambios por subir. Se suben solos al conectarte.',
+    // Estado de cuenta: sólo vida local y error de respaldo activo.
+    // Sin términos internos (outbox, CAS, epoch).
     'settings.accountLocal': 'Solo en este teléfono',
     'settings.accountLocalDescription':
       'Todo vive acá. Si borrás la app, se pierde. Creá una cuenta para respaldar.',
-    'settings.accountLocalRegistered': 'Solo en este teléfono',
-    'settings.accountLocalRegisteredDescription':
-      'Todo vive acá hasta que se active el respaldo de tu cuenta.',
-    'settings.accountOffline': 'Sin conexión',
-    'settings.accountOfflineDescription': 'Estás sin conexión. Seguí trabajando, se guarda acá.',
     'settings.accountError': 'No se pudo respaldar',
     'settings.accountErrorDescription': 'No se pudo respaldar. Nada se borró; probá de nuevo.',
-    'settings.accountSyncing': 'Sincronizando',
-    'settings.accountSyncingDescription': 'Subiendo tus cambios.',
     // Aviso de retomar: nunca habla de rachas perdidas, sólo invita a un paso chico.
     'settings.resumeNudge.body': 'Hace {days} días que no pasabas. Retomá con algo chico.',
     'settings.resumeNudge.start': 'Empezar',
     'settings.resumeNudge.dismiss': 'Descartar',
   },
   en: {
+    'settings.contextualHome': 'Sui on Home',
+    'settings.contextualHomeDescription':
+      'One brief suggestion based on your day. Respects quiet hours and rest days; no notifications.',
     'settings.identityAvatar': 'Avatar for {name}',
     'settings.identity': 'Your identity',
     'settings.identityChangePhoto': 'Change photo',
@@ -116,6 +110,8 @@ export const settings = {
     'settings.identityPermission': 'Permission denied. Allow photo access in system settings.',
     'settings.identitySyncError': 'Saved on device. Could not sync; try again.',
     'settings.identityRetry': 'Retry',
+    'settings.identityConfigError':
+      'Photo backup is unavailable right now. Check your connection or try again later.',
     'settings.identityColor': 'Color',
     'settings.identityDetail': 'Detail',
     'settings.identityDetail.generated': 'None',
@@ -135,19 +131,15 @@ export const settings = {
 
     'settings.language': 'Language',
     'settings.languageDescription': 'Interface language',
-    'settings.localData': 'Local data',
-    'settings.localDataDescription': 'Stored on this device',
-    'settings.cloudData': 'In the cloud',
-    'settings.cloudDataDescription': 'Backup active on your account',
-    'settings.connections': 'Connections',
-    'settings.connectionsDescription': 'Calendars and external services',
+    'settings.connections': 'Connectors',
+    'settings.connectionsDescription': 'Google Calendar',
     'settings.mirrorGoals': 'Mirror goals to Google',
     'settings.mirrorGoalsDescription': 'Dated goals appear in your Sui calendar',
     'settings.mirrorHabits': 'Mirror scheduled habits',
     'settings.mirrorHabitsDescription': 'Only fixed-time habits, as recurring events',
     'settings.appearance': 'Appearance',
-    'settings.general': 'General',
-    'settings.account': 'Account and data',
+    'settings.preferences': 'Preferences',
+    'settings.account': 'Account',
     'settings.privacy': 'Privacy',
     'settings.theme': 'Theme',
     'settings.textSize': 'Text size',
@@ -172,8 +164,6 @@ export const settings = {
     'settings.changePassword': 'Change password',
     'settings.changePasswordDescription': 'Receive a secure link by email',
     'settings.passwordResetSent': 'We sent the link to change your password.',
-    'settings.export': 'Export my data',
-    'settings.exportDescription': 'Share a JSON copy of local data',
     'settings.logout': 'Sign out',
     'settings.logoutConfirm':
       'You will sign out on this device. Your account data stays in the cloud.',
@@ -182,27 +172,16 @@ export const settings = {
     'settings.deleteConfirm':
       'This removes your account, cloud data, and local copy. It cannot be undone.',
     'settings.deleteAction': 'Delete permanently',
+    'settings.deleteUnavailable':
+      'Deletion is unavailable in this version. Update Sui and try again.',
+    'settings.deleteUnauthorized': 'Deletion could not be authorized. Sign in again and try again.',
+    'settings.deleteError': 'Deletion could not be completed. Check your connection and try again.',
     'settings.cancel': 'Cancel',
-    'settings.syncPending': 'Pending sync',
-    'settings.syncing': 'Syncing',
-    'settings.syncError': 'Sync error',
-    'settings.accountCloud': 'In the cloud',
-    'settings.accountCloudDescription': 'Backed up. You can sign in from another phone.',
-    'settings.accountPending': 'Pending upload',
-    'settings.accountPendingDescription':
-      'You have changes to upload. They upload automatically when you reconnect.',
     'settings.accountLocal': 'Only on this phone',
     'settings.accountLocalDescription':
       'Everything lives here. If you delete the app, it is gone. Create an account to back it up.',
-    'settings.accountLocalRegistered': 'Only on this phone',
-    'settings.accountLocalRegisteredDescription':
-      'Everything lives here until your account backup is turned on.',
-    'settings.accountOffline': 'Offline',
-    'settings.accountOfflineDescription': 'You are offline. Keep working, it stays saved here.',
     'settings.accountError': 'Could not back up',
     'settings.accountErrorDescription': 'Could not back up. Nothing was deleted; try again.',
-    'settings.accountSyncing': 'Syncing',
-    'settings.accountSyncingDescription': 'Uploading your changes.',
     'settings.resumeNudge.body':
       'It has been {days} days since you stopped by. Start again with something small.',
     'settings.resumeNudge.start': 'Start',

@@ -1,14 +1,13 @@
-/**
- * Picker de intención con vista previa de la siembra.
- *
- * Se prueba con `t` devolviendo la clave, así que el texto que aparece es la
- * clave del kit: eso verifica que el preview muestre el contenido real de la
- * intención elegida y no un placeholder.
- */
-
 import { act } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import * as Native from 'react-native';
+import * as Haptics from 'expo-haptics';
 
+let mockWidth = 375;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: mockWidth, height: 812, scale: 1, fontScale: 1 }),
+}));
 jest.mock('@/shared/theme/theme', () => {
   const leaf = new Proxy({}, { get: () => '#000' });
   const textStyle = new Proxy({}, { get: () => ({}) });
@@ -22,8 +21,6 @@ jest.mock('@/shared/theme/theme', () => {
     }),
   };
 });
-// `t` devuelve la clave para poder verificar que el preview muestra el
-// contenido real del kit y no un placeholder.
 jest.mock('@/shared/i18n/i18n', () => ({
   useI18n: () => ({ locale: 'es', t: (key: string) => key }),
 }));
@@ -36,12 +33,6 @@ jest.mock('expo-haptics', () => ({
   ImpactFeedbackStyle: { Light: 'light' },
 }));
 jest.mock('@/shared/observability/telemetry', () => ({ recordTelemetry: jest.fn() }));
-
-// El barrel de productividad arrastra Firebase y persistencia; al picker sólo
-// le interesa el catálogo de kits, que es puro.
-jest.mock('@/shared/domain/productivity/public', () => ({
-  STARTER_KITS: jest.requireActual('@/shared/domain/productivity/model/starterKits').STARTER_KITS,
-}));
 
 import type { UserIntention } from '@/shared/account/introTypes';
 import { IntentionPicker } from '../IntentionPicker';
@@ -100,40 +91,25 @@ describe('IntentionPicker', () => {
     ).toHaveLength(1);
   });
 
-  it('el preview muestra el contenido real del kit elegido', () => {
-    // El default del hook es 'explore', que trae meta y hábito.
-    const root = render('explore');
-    const texts = textsOf(root);
-    expect(texts).toContain('onboarding.seed.goalTitle');
-    expect(texts).toContain('onboarding.seed.habitTitle');
-  });
-
-  it('el preview de intención meta no muestra un hábito', () => {
-    const root = render('goal');
-    const texts = textsOf(root);
-    expect(texts).toContain('onboarding.seed.goalTitle');
-    expect(texts).not.toContain('onboarding.seed.habitTitle');
-  });
-
-  it('el preview de intención hábito no muestra una meta', () => {
-    const root = render('habit');
-    const texts = textsOf(root);
-    expect(texts).toContain('onboarding.seed.habitTitle');
-    expect(texts).not.toContain('onboarding.seed.goalTitle');
-  });
-
-  it('el preview de agenda muestra el día ejemplo con su hora', () => {
-    const root = render('agenda');
-    const texts = textsOf(root);
-    expect(texts).toContain('onboarding.seed.agendaGoalTitle');
-    expect(texts).toContain('onboarding.seed.agendaHabitTitle');
-  });
-
-  it('avisa que es un ejemplo y se puede descartar', () => {
+  it.each([320, 375, 430, 768])('adapta disposición a %sdp', (width) => {
+    mockWidth = width;
     const root = render();
-    const texts = textsOf(root);
-    expect(texts).toContain('onboarding.seed.hint');
-    expect(texts).toContain('onboarding.seed.confirm');
+    const grid = root.findAll(
+      (node) => node.type === 'View' && node.props.accessibilityRole === 'radiogroup',
+    )[0];
+    expect((Native.StyleSheet.flatten(grid.props.style) as Native.ViewStyle).flexDirection).toBe(
+      width <= 340 ? 'column' : 'row',
+    );
+    expect(textsOf(root)).toContain('welcome.start');
+    expect(textsOf(root)).not.toContain('onboarding.seed.heading');
+    mockWidth = 375;
+  });
+
+  it('muestra descripciones cortas para las cuatro opciones', () => {
+    const root = render();
+    for (const id of ['goal', 'habit', 'agenda', 'explore']) {
+      expect(textsOf(root)).toContain(`onboarding.intentions.${id}Desc`);
+    }
   });
 
   it('devuelve la intención elegida', () => {
@@ -149,9 +125,10 @@ describe('IntentionPicker', () => {
     pressText(root, 'onboarding.intentions.agenda');
 
     expect(onSelect).toHaveBeenCalledWith('agenda');
+    expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
   });
 
-  it('el CTA confirma en vez de avanzar de paso', () => {
+  it('el CTA avanza una sola vez', () => {
     const onConfirm = jest.fn();
     let renderer: ReactTestRenderer;
     act(() => {
@@ -161,7 +138,7 @@ describe('IntentionPicker', () => {
     });
     const root = renderer!.root as ReactTestInstance;
 
-    pressText(root, 'onboarding.seed.confirm');
+    pressText(root, 'welcome.start');
 
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });

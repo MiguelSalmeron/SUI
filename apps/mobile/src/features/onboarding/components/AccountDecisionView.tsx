@@ -55,7 +55,7 @@ export const AccountDecisionView = ({
   }, [bodyHeight, expanded, height, reduceMotion, visual]);
 
   const openLegal = (url: string) => {
-    if (url) void Linking.openURL(url);
+    if (url) void Linking.openURL(url).catch(() => undefined);
   };
 
   return (
@@ -120,6 +120,7 @@ export const AccountDecisionView = ({
           </OnboardingButton>
           <Animated.View
             style={{ height, overflow: 'hidden' }}
+            pointerEvents={expanded ? 'auto' : 'none'}
             accessibilityElementsHidden={!expanded}
             importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
           >
@@ -142,7 +143,9 @@ export const AccountDecisionView = ({
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: acknowledged }}
                 accessibilityLabel={t('welcome.localAcknowledge')}
-                onPress={() => setAcknowledged(!acknowledged)}
+                onPress={() => {
+                  if (expanded) setAcknowledged(!acknowledged);
+                }}
               >
                 <Ionicons
                   name={acknowledged ? 'checkbox' : 'square-outline'}

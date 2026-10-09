@@ -51,6 +51,8 @@ describe('useOnboardingFlow', () => {
     await act(async () => {
       result.current.goToStep(2);
       result.current.goToStep(-1);
+      result.current.goToStep(0.5);
+      result.current.goToStep(Number.NaN);
     });
     expect(result.current.currentStep).toBe(1);
     await act(async () => {
@@ -66,5 +68,10 @@ describe('useOnboardingFlow', () => {
       result.current.setSelectedIntention('goal');
     });
     expect(result.current.selectedIntention).toBe('goal');
+  });
+  it.each([-3, 5])('ajusta paso inicial %s a límites del flujo', async (initialStep) => {
+    const { result } = await renderHook(() => useOnboardingFlow(initialStep));
+    expect(result.current.currentStep).toBe(initialStep < 0 ? 0 : 1);
+    expect(result.current.selectedIntention).toBe('explore');
   });
 });

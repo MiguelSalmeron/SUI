@@ -1,6 +1,6 @@
-import { act } from 'react';
+import { act, type ReactElement } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { Animated, type AccessibilityState } from 'react-native';
+import { Animated, BackHandler, Linking, type AccessibilityState } from 'react-native';
 
 // Regresión pantalla gris (APK release, Fabric): ningún componente host
 // común (View/Text/...) puede recibir Animated.Value en el style. Solo
@@ -23,6 +23,13 @@ jest.mock('@/shared/theme/theme', () => {
 jest.mock('@/shared/i18n/i18n', () => ({
   useI18n: () => ({ locale: 'es', t: (key: string) => key }),
 }));
+jest.mock('@/shared/config/product', () => ({
+  PRODUCT_CONFIG: {
+    policyVersion: 'test',
+    termsUrl: 'https://sui.example/terms',
+    privacyUrl: 'https://sui.example/privacy',
+  },
+}));
 jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
 jest.mock('@/shared/ui/SuiDoodle', () => ({ SuiDoodle: () => null }));
 jest.mock('@/shared/ui/SuiMark', () => ({ SuiMark: () => null }));
@@ -32,7 +39,10 @@ jest.mock('react-native/Libraries/Components/AccessibilityInfo/AccessibilityInfo
   default: { isReduceMotionEnabled: () => Promise.resolve(true) },
 }));
 
-jest.mock('@/shared/ui/motion/useReduceMotion', () => ({ useReduceMotion: () => true }));
+let mockReduceMotion: boolean | null = true;
+jest.mock('@/shared/ui/motion/useReduceMotion', () => ({
+  useReduceMotion: () => mockReduceMotion,
+}));
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(() => Promise.resolve()),
   ImpactFeedbackStyle: { Light: 'light' },
@@ -121,6 +131,7 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockReduceMotion = true;
     useIntroStore.getState().resetIntro();
   });
 
@@ -131,24 +142,26 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
     renderer = undefined;
     expect(mockSeedStarterData).not.toHaveBeenCalled();
     jest.clearAllMocks();
+    jest.restoreAllMocks();
+    jest.useRealTimers();
   });
 
   it('Welcome step 0 monta el CTA sin offenders', async () => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
 
-    expect(textsOf(renderer?.root as ReactTestInstance)).toContain('onboarding.seed.confirm');
+    expect(textsOf(renderer?.root as ReactTestInstance)).toContain('welcome.start');
     expect(describeOffenders(renderer?.root as ReactTestInstance)).toEqual([]);
   });
 
   it('Welcome paso 2 (AccountDecision) monta sin offenders', async () => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
     const root = renderer?.root as ReactTestInstance;
 
-    pressButtonWithText(root, 'onboarding.seed.confirm');
+    pressButtonWithText(root, 'welcome.start');
 
     expect(textsOf(root)).toContain('welcome.accountValueTitle');
     expect(describeOffenders(root)).toEqual([]);
@@ -171,7 +184,7 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
   });
   it('selecciona intención sin persistir hasta avanzar y conserva al volver', async () => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
     const root = renderer!.root;
     expect(
@@ -182,7 +195,7 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
     }
     pressButtonWithText(root, 'onboarding.intentions.agenda');
     expect(useIntroStore.getState().userIntention).toBeNull();
-    pressButtonWithText(root, 'onboarding.seed.confirm');
+    pressButtonWithText(root, 'welcome.start');
     expect(useIntroStore.getState().userIntention).toBe('agenda');
     const back = root.findAll(
       (node) =>
@@ -200,10 +213,10 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
 
   it('exige reconocimiento offline y completa consentimiento antes de Home', async () => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
     const root = renderer!.root;
-    pressButtonWithText(root, 'onboarding.seed.confirm');
+    pressButtonWithText(root, 'welcome.start');
     pressButtonWithText(root, 'welcome.tryLocalTitle');
     const local = () =>
       root
@@ -243,9 +256,9 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
     ['welcome.login', 'Login'],
   ])('abre auth desde %s con consentimiento', async (text, routeName) => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
-    pressButtonWithText(renderer!.root, 'onboarding.seed.confirm');
+    pressButtonWithText(renderer!.root, 'welcome.start');
     pressButtonWithText(renderer!.root, text);
     expect((navigation as { navigate: jest.Mock }).navigate).toHaveBeenCalledWith(routeName);
     expect(useIntroStore.getState().consent?.minimumAgeConfirmed).toBe(true);
@@ -254,7 +267,7 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
 
   it('login directo conserva la intención sin sembrar antes de auth', async () => {
     await act(async () => {
-      renderer = create(<WelcomeScreen navigation={navigation} route={route} />);
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
     });
     pressButtonWithText(renderer!.root, 'onboarding.intentions.habit');
     pressButtonWithText(renderer!.root, 'welcome.loginAction');
@@ -290,5 +303,93 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
           .accessibilityState as AccessibilityState
       ).checked,
     ).toBe(false);
+  });
+  it('Android back vuelve al primer paso y conserva intención', async () => {
+    const back = jest.spyOn(BackHandler, 'addEventListener');
+    await act(async () => {
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
+    });
+    pressButtonWithText(renderer!.root, 'onboarding.intentions.goal');
+    pressButtonWithText(renderer!.root, 'welcome.start');
+    const handler = back.mock.calls.at(-1)![1];
+    act(() => {
+      expect((handler as () => boolean)()).toBe(true);
+    });
+    expect(textsOf(renderer!.root)).toContain('welcome.start');
+    expect(useIntroStore.getState().userIntention).toBe('goal');
+  });
+
+  it.each([PRODUCT_CONFIG.termsUrl, PRODUCT_CONFIG.privacyUrl])(
+    'abre enlace legal configurado %s',
+    async (url) => {
+      const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+      await act(async () => {
+        renderer = create(
+          <WelcomeScreen navigation={navigation} route={route} />,
+        ) as typeof renderer;
+      });
+      pressButtonWithText(renderer!.root, 'welcome.start');
+      const label = url === PRODUCT_CONFIG.termsUrl ? 'welcome.terms' : 'welcome.privacy';
+      pressNode(
+        renderer!.root.findAll(
+          (node) =>
+            node.props.accessibilityRole === 'link' &&
+            typeof node.props.onPress === 'function' &&
+            textsOf(node).includes(label),
+        )[0],
+      );
+      expect(open).toHaveBeenCalledWith(url);
+    },
+  );
+
+  it('prepara entrada 60ms antes del cambio, sin exponer dos pasos', async () => {
+    jest.useFakeTimers();
+    mockReduceMotion = false;
+    let finish: ((result: { finished: boolean }) => void) | undefined;
+    const timing = jest.spyOn(Animated, 'timing').mockImplementation((_value, config) => ({
+      start: (callback) => {
+        if (config.toValue === 0 && config.duration === 180) finish = callback;
+      },
+      stop: jest.fn(),
+      reset: jest.fn(),
+    }));
+    await act(async () => {
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
+    });
+    pressButtonWithText(renderer!.root, 'welcome.start');
+    expect(renderer!.root.findAllByType(AccountDecisionView)).toHaveLength(0);
+    act(() => jest.advanceTimersByTime(120));
+    const account = renderer!.root.findAllByType(AccountDecisionView)[0];
+    expect(account.parent!.props.accessibilityElementsHidden).toBe(true);
+    act(() => finish!({ finished: true }));
+    expect(renderer!.root.findAllByType(AccountDecisionView)[0]).toBe(account);
+    expect(account.parent!.props.accessibilityElementsHidden).toBe(false);
+    expect(
+      timing.mock.calls.some(
+        ([, config]) => config.duration === 320 && config.useNativeDriver === true,
+      ),
+    ).toBe(true);
+    expect(describeOffenders(renderer!.root)).toEqual([]);
+  });
+
+  it('reduce-motion durante salida cancela animación y resuelve paso pendiente', async () => {
+    jest.useFakeTimers();
+    mockReduceMotion = false;
+    const stop = jest.fn();
+    jest.spyOn(Animated, 'timing').mockReturnValue({ start: jest.fn(), stop, reset: jest.fn() });
+    await act(async () => {
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
+    });
+    pressButtonWithText(renderer!.root, 'welcome.start');
+    mockReduceMotion = true;
+    act(() =>
+      (renderer as ReactTestRenderer & { update: (element: ReactElement) => void }).update(
+        <WelcomeScreen navigation={navigation} route={route} />,
+      ),
+    );
+    expect(stop).toHaveBeenCalled();
+    expect(renderer!.root.findAllByType(AccountDecisionView)).toHaveLength(1);
+    act(() => jest.advanceTimersByTime(180));
+    expect(renderer!.root.findAllByType(AccountDecisionView)).toHaveLength(1);
   });
 });

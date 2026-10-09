@@ -1,7 +1,7 @@
 jest.mock('@/shared/identity/identitySync', () => ({
   syncIdentity: jest.fn(async () => undefined),
 }));
-import { Alert, Share } from 'react-native';
+jest.mock('@/shared/observability/telemetry', () => ({ reportError: jest.fn() }));
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 const mockSignOutCurrentUser = jest.fn(async () => undefined);
@@ -16,15 +16,13 @@ const mockCancelAccountability = jest.fn(async () => 0);
 const mockClearEngagement = jest.fn(async (_uid?: string | null) => undefined);
 const mockCancelEngagement = jest.fn(async () => 0);
 const mockHandleEngagementAuth = jest.fn(async (_uid?: string | null) => undefined);
-const mockExportAccountability = jest.fn(async (_uid?: string | null) => ({
-  schemaVersion: 1,
-  commitments: [],
-}));
 const mockHandleAuthUserChanged = jest.fn(async (_uid?: string | null) => undefined);
 const mockClearState = jest.fn(async () => undefined);
 const mockResetIntro = jest.fn();
 const mockNavigation = { navigate: jest.fn(), reset: jest.fn() };
 let mockSyncStatus: string = 'synced';
+// Modo de cuenta del mock de intro: la pantalla lo lee para Cuenta.
+let mockAccountMode: string = 'registered';
 
 const mockUser = {
   uid: 'user-1',
@@ -54,12 +52,13 @@ jest.mock('@/features/calendar/public', () => ({
 jest.mock('@/features/onboarding/public', () => ({
   useIntroStore: (selector: (state: Record<string, unknown>) => unknown) =>
     selector({
-      accountMode: 'registered',
+      accountMode: mockAccountMode,
       syncEnabled: true,
       pendingCloudMerge: false,
       setSyncEnabled: jest.fn(),
       setPendingCloudMerge: jest.fn(),
       resetIntro: mockResetIntro,
+      resetIntroAndSeeds: mockResetIntro,
     }),
 }));
 
@@ -82,7 +81,6 @@ jest.mock('@/shared/domain/productivity/public', () => ({
 jest.mock('@/features/accountability/public', () => ({
   cancelAllAccountabilityNotifications: () => mockCancelAccountability(),
   clearAccountability: (uid?: string | null) => mockClearAccountability(uid),
-  exportAccountability: (uid?: string | null) => mockExportAccountability(uid),
   useAccountabilityStore: {
     getState: () => ({
       handleAuthUserChanged: (uid?: string | null) => mockHandleAuthUserChanged(uid),
@@ -127,23 +125,45 @@ jest.mock('@/shared/preferences/useSettingsStore', () => ({
     notificationsEnabled: false,
     fontSize: 'medium',
     language: 'es',
-    mirrorGoalsEnabled: true,
-    mirrorHabitsEnabled: false,
     setFontSize: jest.fn(),
     setLanguage: jest.fn(),
-    setMirrorGoalsEnabled: jest.fn(),
-    setMirrorHabitsEnabled: jest.fn(),
   }),
 }));
 
 jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
 jest.mock('@/shared/ui/SelectionModal', () => ({ SelectionModal: () => null }));
 jest.mock('@/shared/ui/ConfirmModal', () => ({
-  ConfirmModal: ({ visible, onConfirm }: { visible: boolean; onConfirm: () => void }) => {
+  ConfirmModal: ({
+    visible,
+    onConfirm,
+    onCancel,
+    busy,
+    error,
+  }: {
+    visible: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+    busy?: boolean;
+    error?: string;
+  }) => {
     const React = require('react');
-    const { Text } = require('react-native');
+    const { Text, View } = require('react-native');
     return visible
-      ? React.createElement(Text, { testID: 'confirm-modal', onPress: onConfirm }, 'confirm')
+      ? React.createElement(
+          View,
+          null,
+          React.createElement(
+            Text,
+            { testID: 'confirm-modal', onPress: busy ? undefined : onConfirm },
+            'confirm',
+          ),
+          React.createElement(
+            Text,
+            { testID: 'cancel-modal', onPress: busy ? undefined : onCancel },
+            'cancel',
+          ),
+          error ? React.createElement(Text, null, error) : null,
+        )
       : null;
   },
 }));
@@ -153,7 +173,7 @@ jest.mock('../../services/notifications', () => ({
   scheduleNightlyReport: jest.fn(async () => 'scheduled'),
 }));
 
-import { SettingsScreen, resolveAccountSyncState } from '../SettingsScreen';
+import { SettingsScreen } from '../SettingsScreen';
 import { AuthContext } from '@/features/auth/public';
 import { auth } from '@/shared/infrastructure/firebase/firebase';
 
@@ -164,23 +184,97 @@ const renderScreen = () =>
     </AuthContext.Provider>,
   );
 
-describe('SettingsScreen accountability lifecycle', () => {
+describe('SettingsScreen estructura clasificada', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSyncStatus = 'synced';
+    mockAccountMode = 'registered';
     (auth as { currentUser: typeof mockUser | null }).currentUser = mockUser;
   });
 
-  it('incluye accountability en export local', async () => {
-    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  it('ordena Apariencia, Preferencias, Conectores, Cuenta y Privacidad', async () => {
     const screen = await renderScreen();
+    // El orden en el árbol manda: si una sección se mueve, este test truena.
+    const titles = screen.getAllByText(
+      /^settings\.(appearance|preferences|connections|account|privacy)$/,
+    );
+    expect(titles.map((node) => node.props.children)).toEqual([
+      'settings.appearance',
+      'settings.preferences',
+      'settings.connections',
+      'settings.account',
+      'settings.privacy',
+    ]);
+    expect(screen.queryByText('settings.general')).toBeNull();
+  });
 
-    await fireEvent.press(screen.getByText('settings.export'));
+  it('no muestra espejo de Google ni exportar en Ajustes', async () => {
+    const screen = await renderScreen();
+    expect(screen.queryByText('settings.mirrorGoals')).toBeNull();
+    expect(screen.queryByText('settings.mirrorHabits')).toBeNull();
+    expect(screen.queryByText('settings.export')).toBeNull();
+    expect(screen.queryByText('settings.exportDescription')).toBeNull();
+  });
 
-    await waitFor(() => expect(mockExportAccountability).toHaveBeenCalledWith('user-1'));
-    const payload = JSON.parse((share.mock.calls[0][0] as { message: string }).message);
-    expect(payload.accountability).toEqual({ schemaVersion: 1, commitments: [] });
-    share.mockRestore();
+  it('la fila de Conectores abre la ruta Connections', async () => {
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByText('settings.connectionsDescription'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Connections');
+  });
+});
+
+describe('SettingsScreen cuenta sin tablero de nube', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockAccountMode = 'registered';
+    (auth as { currentUser: typeof mockUser | null }).currentUser = mockUser;
+  });
+
+  it('con error de respaldo activo muestra la línea de error', async () => {
+    mockSyncStatus = 'error';
+    const screen = await renderScreen();
+    expect(screen.getByText('settings.accountError')).toBeTruthy();
+    expect(screen.getByText('settings.accountErrorDescription')).toBeTruthy();
+  });
+
+  it.each(['synced', 'pending', 'offline', 'syncing'])(
+    'con estado %s no anuncia nube, pendiente ni sin conexión',
+    async (status) => {
+      mockSyncStatus = status;
+      const screen = await renderScreen();
+      expect(screen.queryByText('settings.accountCloud')).toBeNull();
+      expect(screen.queryByText('settings.accountPending')).toBeNull();
+      expect(screen.queryByText('settings.accountOffline')).toBeNull();
+      expect(screen.queryByText('settings.accountSyncing')).toBeNull();
+      expect(screen.queryByText('settings.accountLocalRegistered')).toBeNull();
+      expect(screen.queryByText('settings.accountError')).toBeNull();
+    },
+  );
+
+  it('en modo local muestra vida en el teléfono y protege tus datos', async () => {
+    mockAccountMode = 'local';
+    mockSyncStatus = 'synced';
+    const screen = await renderScreen();
+    expect(screen.getByText('settings.accountLocal')).toBeTruthy();
+    expect(screen.getByText('settings.accountLocalDescription')).toBeTruthy();
+    expect(screen.getByText('settings.protectData')).toBeTruthy();
+    expect(screen.queryByText('settings.accountError')).toBeNull();
+  });
+
+  it('en modo local con error no muestra la línea de respaldo', async () => {
+    mockAccountMode = 'local';
+    mockSyncStatus = 'error';
+    const screen = await renderScreen();
+    expect(screen.queryByText('settings.accountError')).toBeNull();
+  });
+});
+
+describe('SettingsScreen privacidad', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSyncStatus = 'synced';
+    mockAccountMode = 'registered';
+    (auth as { currentUser: typeof mockUser | null }).currentUser = mockUser;
   });
 
   it('logout cancela alertas y cambia memoria sin borrar espacio UID', async () => {
@@ -194,88 +288,81 @@ describe('SettingsScreen accountability lifecycle', () => {
     expect(mockClearAccountability).not.toHaveBeenCalled();
   });
 
-  it('eliminación purga accountability del UID', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
+  it('eliminación requiere confirmar y purga únicamente UID después del backend', async () => {
     const screen = await renderScreen();
     await fireEvent.press(screen.getByText('settings.delete'));
-    const actions = alert.mock.calls[0][2] ?? [];
-    const destructive = actions.find((action) => action.style === 'destructive');
-    await destructive?.onPress?.();
-
-    await waitFor(() => expect(mockClearAccountability).toHaveBeenCalledWith('user-1'));
+    expect(mockDeleteRegisteredAccount).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('confirm-modal'));
+    await waitFor(() => expect(mockNavigation.reset).toHaveBeenCalled());
+    expect(mockDeleteRegisteredAccount).toHaveBeenCalledTimes(1);
+    expect(mockSignOutCurrentUser).toHaveBeenCalledTimes(1);
+    expect(mockClearAccountability).toHaveBeenCalledWith('user-1');
+    expect(mockClearLocalProductivity).toHaveBeenCalledWith('user-1');
     expect(mockCancelAccountability).toHaveBeenCalled();
-    alert.mockRestore();
-  });
-});
-
-describe('SettingsScreen estado de cuenta', () => {
-  // Cada estado visible explica su consecuencia sin términos internos.
-  beforeEach(() => {
-    jest.clearAllMocks();
-    (auth as { currentUser: typeof mockUser | null }).currentUser = mockUser;
+    expect(mockDeleteRegisteredAccount.mock.invocationCallOrder[0]).toBeLessThan(
+      mockClearLocalProductivity.mock.invocationCallOrder[0],
+    );
   });
 
-  it('separa offline de pendiente', () => {
-    expect(resolveAccountSyncState('offline', true, 'registered')).toBe('offline');
-    expect(resolveAccountSyncState('pending', true, 'registered')).toBe('pending');
-  });
-
-  it('muestra nube cuando hay cuenta y todo está subido', () => {
-    expect(resolveAccountSyncState('synced', true, 'registered')).toBe('cloud');
-    expect(resolveAccountSyncState('local', true, 'registered')).toBe('cloud');
-  });
-
-  it('muestra vida local sin cuenta, incluso con cambios en cola', () => {
-    expect(resolveAccountSyncState('local', false, 'local')).toBe('local');
-    expect(resolveAccountSyncState('pending', false, 'local')).toBe('local');
-    expect(resolveAccountSyncState('syncing', false, 'local')).toBe('local');
-  });
-
-  it('con cuenta registrada sin respaldo avisa que sigue sin activarse', () => {
-    expect(resolveAccountSyncState('local', false, 'registered')).toBe('localRegistered');
-    expect(resolveAccountSyncState('synced', false, 'registered')).toBe('localRegistered');
-    expect(resolveAccountSyncState('pending', false, 'registered')).toBe('localRegistered');
-  });
-
-  it('sin respaldo nunca muestra error de nube', () => {
-    expect(resolveAccountSyncState('error', false, 'registered')).toBe('localRegistered');
-    expect(resolveAccountSyncState('error', false, 'local')).toBe('local');
-  });
-
-  it('prioriza error yOffline sobre la cuenta', () => {
-    expect(resolveAccountSyncState('error', true, 'registered')).toBe('error');
-    expect(resolveAccountSyncState('offline', false, 'local')).toBe('offline');
-    expect(resolveAccountSyncState('offline', false, 'registered')).toBe('offline');
-  });
-
-  it('en modo avión Ajustes dice Sin conexión con su explicación', async () => {
-    mockSyncStatus = 'offline';
+  it('cancelar borrado conserva cuenta y datos', async () => {
     const screen = await renderScreen();
-    expect(screen.getByText('settings.accountOffline')).toBeTruthy();
-    expect(screen.getByText('settings.accountOfflineDescription')).toBeTruthy();
-    expect(screen.queryByText('settings.accountPending')).toBeNull();
+    await fireEvent.press(screen.getByText('settings.delete'));
+    await fireEvent.press(screen.getByTestId('cancel-modal'));
+    expect(screen.queryByTestId('confirm-modal')).toBeNull();
+    expect(mockDeleteRegisteredAccount).not.toHaveBeenCalled();
+    expect(mockClearLocalProductivity).not.toHaveBeenCalled();
   });
 
-  it('con cambios por subir muestra Pendiente y su consecuencia', async () => {
-    mockSyncStatus = 'pending';
+  it.each([
+    ['account-deletion-unavailable', 'settings.deleteUnavailable'],
+    ['account-deletion-unauthorized', 'settings.deleteUnauthorized'],
+    ['account-deletion-failed', 'settings.deleteError'],
+  ])('borrado fallido %s mantiene datos y muestra error', async (code, message) => {
+    mockDeleteRegisteredAccount.mockRejectedValueOnce(new Error(code));
     const screen = await renderScreen();
-    expect(screen.getByText('settings.accountPending')).toBeTruthy();
-    expect(screen.getByText('settings.accountPendingDescription')).toBeTruthy();
-    expect(screen.queryByText('settings.accountOffline')).toBeNull();
+    await fireEvent.press(screen.getByText('settings.delete'));
+    await fireEvent.press(screen.getByTestId('confirm-modal'));
+    await waitFor(() => expect(screen.getByText(message)).toBeTruthy());
+    expect(mockClearLocalProductivity).not.toHaveBeenCalled();
+    expect(mockClearState).not.toHaveBeenCalled();
+    expect(mockSignOutCurrentUser).not.toHaveBeenCalled();
+    expect(mockNavigation.reset).not.toHaveBeenCalled();
   });
 
-  it('con cuenta al día muestra En la nube', async () => {
-    mockSyncStatus = 'synced';
+  it('muestra salida con sesión real aunque intro siga local', async () => {
+    mockAccountMode = 'local';
     const screen = await renderScreen();
-    expect(screen.getByText('settings.accountCloud')).toBeTruthy();
-    expect(screen.getByText('settings.accountCloudDescription')).toBeTruthy();
+    expect(screen.getByText('settings.logout')).toBeTruthy();
   });
 
-  it('con error muestra que nada se borró', async () => {
-    mockSyncStatus = 'error';
+  it('salida completa pese a fallo de notificaciones y caché, conservando almacenamiento', async () => {
+    mockCancelAccountability.mockRejectedValueOnce(new Error('notificaciones'));
+    mockClearGoogleEventsCache.mockRejectedValueOnce(new Error('caché'));
     const screen = await renderScreen();
-    expect(screen.getByText('settings.accountError')).toBeTruthy();
-    expect(screen.getByText('settings.accountErrorDescription')).toBeTruthy();
+    await fireEvent.press(screen.getByText('settings.logout'));
+    await fireEvent.press(screen.getByTestId('confirm-modal'));
+    await waitFor(() => expect(mockNavigation.reset).toHaveBeenCalled());
+    expect(mockHandleAuthUserChanged).toHaveBeenCalledWith(null);
+    expect(mockHandleEngagementAuth).toHaveBeenCalledWith(null);
+    expect(mockClearState).toHaveBeenCalledWith({ preserveStorage: true });
+    expect(mockResetIntro).toHaveBeenCalled();
+    expect(mockClearLocalProductivity).not.toHaveBeenCalled();
+  });
+
+  it('signOut fallido muestra error sin limpiar ni navegar', async () => {
+    mockSignOutCurrentUser.mockRejectedValueOnce(new Error('auth/network-request-failed'));
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByText('settings.logout'));
+    await fireEvent.press(screen.getByTestId('confirm-modal'));
+    await waitFor(() => expect(screen.getByText('settings.logoutError')).toBeTruthy());
+    expect(mockClearState).not.toHaveBeenCalled();
+    expect(mockNavigation.reset).not.toHaveBeenCalled();
+  });
+
+  it('cambio de contraseña muestra resultado sin depender de Alert web', async () => {
+    const screen = await renderScreen();
+    await fireEvent.press(screen.getByText('settings.changePassword'));
+    await waitFor(() => expect(screen.getByText('settings.passwordResetSent')).toBeTruthy());
   });
 });
 
