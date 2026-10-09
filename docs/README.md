@@ -28,6 +28,8 @@ define interfaz; ADR más reciente define decisión técnica.
 - [Desplegar proxy de Chat](how-to/deploy-chat-proxy.md)
 - [Preparar lanzamiento](how-to/production-rollout.md)
 - [Habilitar App Check nativo](how-to/habilitar-app-check-nativo.md)
+- [Publicar el APK](how-to/publicar-apk.md): descarga automática desde
+  `/app/descargas/apk` en cada deploy.
 
 ## Seguridad y comportamiento
 

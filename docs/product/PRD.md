@@ -30,6 +30,7 @@ Principios:
 - Personas de 18 años o más.
 - Lanzamiento inicial en español e inglés.
 - Teléfono como superficie principal; tablet y web como superficies adaptadas.
+- La portada pública de `xsui.app` enlaza el Instagram oficial y la app web en `/app`; la entrada nativa queda igual.
 - Publicación gradual sólo en países con Términos, Privacidad y recursos de
   crisis verificados.
 

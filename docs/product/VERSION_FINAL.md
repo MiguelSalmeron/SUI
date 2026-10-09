@@ -143,7 +143,7 @@ Lo que falta para versión final:
 1. Hacer visible la tarjeta en Inicio siempre, no sólo cuando hay productividad. Hoy queda abajo y se pierde si la lista crece.
 2. Bloquear edición de minutos y notificaciones durante sesión en curso, con mensaje `lockedDuringSession`, ya existe en pantalla pero falta pulir copy ES/EN.
 3. Añadir atajo desde Hábito y Meta: “enfocar 25 minutos en esto” que abre Pomodoro con contexto, sin acoplar stores. Sólo navegación con parámetro, nada de lógica cruzada.
-4. Pomodoro es local, no se sincroniza. Aclararlo en Ajustes y en exportación para evitar choque de expectativa: mis sesiones no viajan entre dispositivos en v1.
+4. Pomodoro es local, no se sincroniza. Aclararlo en Ajustes para evitar choque de expectativa: mis sesiones no viajan entre dispositivos en v1.
 
 Porqué: Pomodoro convierte intención en bloque de enfoque. Sin él, Sui organiza pero no ayuda a ejecutar. Con él mal integrado, estorba. Por eso entra como superficie de enfoque, no como quinta tab.
 
@@ -171,7 +171,7 @@ Porqué: acompañamiento para priorizar el día, dividir una meta o retomar un h
 
 Ubicación: `apps/mobile/src/features/auth/`, contexto en `apps/mobile/src/features/auth/context/AuthContext.tsx`, pantallas en `apps/mobile/src/features/auth/screens/`.
 
-Modos en `apps/mobile/src/shared/account/useIntroStore.ts:9`: `local` y `registered`, con `syncEnabled` separado. Proveedores: correo y contraseña, Google, Apple en iOS. Verificación de correo antes de sync para password. Recuperación y cambio de contraseña, exportación, logout y eliminación completa.
+Modos en `apps/mobile/src/shared/account/useIntroStore.ts:9`: `local` y `registered`, con `syncEnabled` separado. Proveedores: correo y contraseña, Google, Apple en iOS. Verificación de correo antes de sync para password. Recuperación y cambio de contraseña, logout y eliminación completa.
 
 Fusión en `apps/mobile/src/features/auth/screens/MergeDataScreen.tsx:19` cuando hay datos locales + cuenta existente:
 
@@ -187,17 +187,11 @@ Porqué: la cuenta es para respaldar y moverse entre dispositivos, no para poder
 
 Ubicación: `apps/mobile/src/features/settings/screens/SettingsScreen.tsx:126`.
 
-Secciones: Apariencia, General, Cuenta, Privacidad y Datos. Tema, tamaño de texto e idioma usan modal con radios y selección visible. Notificaciones inician apagadas, al activar explican recordatorio local 21:30 y después piden permiso. Si el sistema lo bloquea, ofrecen abrir ajustes del sistema. Inicio nunca abre prompt solo.
+Secciones en orden, de arriba hacia abajo: Apariencia, Preferencias, Engagement (sólo si `PRODUCT_CONFIG.engagementEnabled`, como sección propia con `EngagementSettingsSection`), Conectores, Cuenta y Privacidad. Tema, tamaño de texto e idioma usan modal con radios y selección visible. Notificaciones inician apagadas, al activar explican recordatorio local 21:30 y después piden permiso. Si el sistema lo bloquea, ofrecen abrir ajustes del sistema. Inicio nunca abre prompt solo.
 
-Estado de cuenta usa uno de cinco textos, ver `SettingsScreen.tsx:184`:
+Preferencias trae notificaciones y la fila de accountability si el flag está prendido. Conectores es una sola fila, `Google Calendar`, que abre la ruta `Connections`; acá no hay switches de espejo. Cuenta es identidad, sin tablero de nube: en modo local muestra `Sólo en este teléfono` con su consecuencia y la fila `Protege tus datos` hacia `Register`; con cuenta registrada muestra verificar correo si aplica, cambiar contraseña si es cuenta password y la fila de identidad. La única línea de respaldo es `No se pudo respaldar`, y sólo cuando el respaldo está activo (`cloudActive`) y `syncStatus === 'error'`. No se anuncia nube, pendiente, sincronizando ni sin conexión.
 
-- `En la nube`
-- `Pendiente de sincronizar`
-- `Datos locales`
-- `Sin conexión`
-- `Error de sincronización`
-
-Espejos a Calendar con switches `mirrorGoalsEnabled` y `mirrorHabitsEnabled`. Exportación incluye metas, hábitos, historial semanal y accountability local. Eliminar borra todo lo local y lo cloud según reglas.
+Exportar mis datos salió de la UI: sin fila, sin `Share`, sin JSON. Privacidad trae cerrar sesión (sólo con cuenta registrada) y eliminar, que borra todo lo local y lo cloud según reglas.
 
 ### 4.11 Conexiones y conectores
 
@@ -205,7 +199,10 @@ Hoy existe un solo conector real: Google Calendar en lectura + espejo de metas y
 
 - Hook en `apps/mobile/src/features/calendar/hooks/useGoogleCalendar.ts`, sync y caché en `apps/mobile/src/features/calendar/services/googleSync.ts`, auth PKCE en `apps/mobile/src/features/calendar/services/calendarAuth.ts`.
 - UI en `apps/mobile/src/features/settings/screens/ConnectionsScreen.tsx:19` con estados `connecting`, `syncing` en texto sin bloquear, `reauthRequired`, cola de espejo pendiente vía `getMirrorQueueLength`.
+- Nombre visible `Conectores` en header (`settings.connections`) e intro (`connections.title`), con subtítulo honesto que sólo promete Google Calendar cuando hace falta. Estado en texto: `Conectado` o `Sin conectar`, sin frase fija de espejo.
+- Desconectado o en reauth: sólo conectar o reconectar, los switches de espejo no se renderizan. Conectado: dos switches del mismo `useSettingsStore` (`@sui/settings-v1`), `mirrorGoalsEnabled` y `mirrorHabitsEnabled`, que ya consume `useMirrorEffects`. No se resetean al desconectar.
 - Contrato extensible en `apps/mobile/src/features/connections/types.ts:16`: `ConnectionProvider` con `capabilities { read, write, backgroundSync }`, `connect`, `disconnect`, `sync`. Este contrato es lo que permite sumar futuros adaptadores sin bifurcar producto.
+- La ruta se sigue llamando `Connections` y Agenda navega ahí; lo que cambió es el texto visible.
 
 Identidad Google separada de permiso Calendar. OAuth Authorization Code + PKCE. Refresh token sólo en backend. Caché local sólo con eventos normalizados. Desconectar revoca acceso y borra caché.
 
@@ -229,16 +226,16 @@ Acá es donde más choques de mala UX aparecen. Hay que dejarlo explícito en UI
 
 ### 5.1 Qué vive dónde
 
-| Dato | Local | Cloud | Porqué |
-|---|---|---|---|
-| Metas, hábitos, progreso, racha, XP | AsyncStorage v9 inmediato | Firestore `users/{uid}/goals`, `habits`, `snapshots` si cuenta verificada y sync activo | Local para abrir en 1.5 s, cloud para respaldo y mult dispositivo |
-| Outbox y metadata | `mutationId`, versión servidor, timestamps, fingerprint, tombstone | Function valida CAS, primer commit válido gana | Evita pérdida silenciosa en auth, sync o fusión |
-| Chat | AsyncStorage TTL 48 h | Nunca se sincroniza | Privacidad conversacional |
-| Pomodoro | `@sui/pomodoro-v1` local | No se sincroniza en v1 | Sesiones son del dispositivo, no del respaldo |
-| Accountability MVP | `sui-accountability-v1` local | No se sincroniza en MVP | Validar uso antes de tocar contratos cloud |
-| Onboarding | `sui-onboarding-v3` local | No se sincroniza | Intención y consentimiento son de este aparato |
-| Google Calendar | Caché normalizada local | Tokens sólo en backend | Cliente nunca guarda refresh token |
-| Ajustes tema, texto, idioma | Local | No se sincroniza | Preferencia de este aparato |
+| Dato                                | Local                                                              | Cloud                                                                                   | Porqué                                                            |
+| ----------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Metas, hábitos, progreso, racha, XP | AsyncStorage v9 inmediato                                          | Firestore `users/{uid}/goals`, `habits`, `snapshots` si cuenta verificada y sync activo | Local para abrir en 1.5 s, cloud para respaldo y mult dispositivo |
+| Outbox y metadata                   | `mutationId`, versión servidor, timestamps, fingerprint, tombstone | Function valida CAS, primer commit válido gana                                          | Evita pérdida silenciosa en auth, sync o fusión                   |
+| Chat                                | AsyncStorage TTL 48 h                                              | Nunca se sincroniza                                                                     | Privacidad conversacional                                         |
+| Pomodoro                            | `@sui/pomodoro-v1` local                                           | No se sincroniza en v1                                                                  | Sesiones son del dispositivo, no del respaldo                     |
+| Accountability MVP                  | `sui-accountability-v1` local                                      | No se sincroniza en MVP                                                                 | Validar uso antes de tocar contratos cloud                        |
+| Onboarding                          | `sui-onboarding-v3` local                                          | No se sincroniza                                                                        | Intención y consentimiento son de este aparato                    |
+| Google Calendar                     | Caché normalizada local                                            | Tokens sólo en backend                                                                  | Cliente nunca guarda refresh token                                |
+| Ajustes tema, texto, idioma         | Local                                                              | No se sincroniza                                                                        | Preferencia de este aparato                                       |
 
 Colecciones cloud según `PRD.md:199`:
 
@@ -347,8 +344,8 @@ Porqué: sin esto no hay producción ni Sprint 2 completo. Es entregable de acce
 Toca: i18n `shared/i18n/messages`, `theme.ts`, `typography.ts`.
 Riesgo bajo, pero exige tiempo de prueba manual.
 
-**V10. Exportar, salir y borrar sin residuos**
-Idea: probar y pulir exportar con metas, hábitos, historial y accountability local, logout que separa espacios con `resetIntroAndSeeds` y borrado que purga caché Google, notificaciones y `clearLocalProductivity`.
+**V10. Salir y borrar sin residuos**
+Idea: probar y pulir logout que separa espacios con `resetIntroAndSeeds` y borrado que purga caché Google, notificaciones y `clearLocalProductivity`. El export JSON salió de Ajustes.
 Porqué: confianza explícita. Si esto falla, el usuario no vuelve.
 Toca: `SettingsScreen.tsx:212`, `accountDeletion`, `clearAccountability`, `clearEngagement`.
 Riesgo medio, exige prueba en aparato real.
@@ -369,7 +366,7 @@ Riesgo medio, exige prueba en aparato real.
 1. V3 local vs cloud + V2 Inicio -> quita choques y da wow inmediato
 2. V1 Pomodoro visible -> regresa función que ya existe
 3. V4 completar en un toque + V5 agenda -> hábito diario fluido
-4. V6 conexión honesta + V10 exportar/salir/borrar -> confianza
+4. V6 conexión honesta + V10 salir/borrar -> confianza
 5. V7 chat + V8 carga/vacíos + V9 a11y/ES-EN -> cierre para producción
 ```
 

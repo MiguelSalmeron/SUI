@@ -57,12 +57,10 @@ contadores en navegación.
 
 Dos pasos, contenido centrado hasta 560dp y safe areas:
 
-1. Bienvenida: marca compacta centrada, descripción breve,
-   intención elegible y CTA `Empezar con esto`. Cuatro filas de ancho completo
-   en ES/EN; descripción sólo en selección activa. Vista previa breve del kit
-   real, editable o descartable. CTA palpita suavemente con pausas; se detiene
-   al tocarlo, cambiar de pantalla o pasar a segundo plano. Con reducción de
-   movimiento queda estático.
+1. Bienvenida: mosaico tenue de 128dp, marca de 64dp y descripción breve.
+   Intención elegible en grilla 2×2; hasta 340dp pasa a filas verticales.
+   Cada opción muestra icono, título y descripción corta. CTA único `Comenzar`,
+   sin pulso repetitivo ni vista previa del kit.
    Intención inicial `explore`, persistida al avanzar. Acceso secundario a login.
 2. Cuenta: valor de sincronización, `Crear cuenta` primario, `Ya tengo cuenta`
    outline. Tarjeta visible `Probar sin cuenta`, colapsada por defecto. Al abrir,
@@ -73,7 +71,8 @@ Dos pasos, contenido centrado hasta 560dp y safe areas:
 Mosaico representa Meta, Hábito, Agenda y Progreso sin datos reales; queda fuera
 del lector de pantalla. Selección marcada con borde, color y check. Controles
 de al menos 44dp, CTA de 52dp. Salida de paso 180ms, entrada 320ms, stagger
-de 60–90ms. Reduce-motion elimina desplazamientos, escalas y esperas.
+de 60–90ms. La entrada se prepara 60ms antes de terminar la salida, oculta
+hasta cambiar de paso; nunca hay dos pasos visibles. Reduce-motion elimina desplazamientos, escalas y esperas.
 
 ### Auth
 
