@@ -1,5 +1,23 @@
 export const home = {
   es: {
+    'home.bubble.carga_alta': 'Traés {pending} pendientes. ¿Solo {minutes} min con {title}?',
+    'home.bubble.oportunidad': 'Un paso alcanza. ¿{minutes} min con {title}?',
+    'home.bubble.celebracion': 'Cerraste {done} de {total} hoy. ¿Revisamos lo que queda?',
+    'home.bubble.clima_demo': 'Demo, sin clima real. ¿Plan B para {title}?',
+    'home.bubble.draft.carga_alta':
+      'Tengo {pending} pendientes hoy. Quiero dedicar como máximo {minutes} minutos a {title}, con calma. ¿Cuál sería un paso pequeño?',
+    'home.bubble.draft.oportunidad':
+      'Mi próximo paso es {title}. Quiero dedicarle {minutes} minutos, sin reprogramar nada automáticamente. ¿Cómo podría empezar?',
+    'home.bubble.draft.celebracion':
+      'Hoy completé {done} de {total} actividades. Quiero reconocer ese avance y revisar lo que queda sin presión. ¿Por dónde seguimos?',
+    'home.bubble.draft.clima_demo':
+      'Esto es una demo, sin pronóstico real: si el clima cambiara, quisiera pensar un plan B para {title}. No cambies mi agenda. ¿Qué alternativa pequeña habría?',
+    'home.bubble.openLabel': 'Sui: {message}',
+    'home.bubble.openHint': 'Abre chat con un borrador editable. No envía el mensaje.',
+    'home.bubble.dismiss': 'Ocultar sugerencias de Sui por hoy',
+    'home.bubble.draftErrorTitle': 'Borrador sin guardar',
+    'home.bubble.draftError':
+      'No se pudo guardar tu borrador. Tocá la sugerencia para probar de nuevo.',
     'home.spotlight.agendaTitle': 'Tu foco de hoy',
     'home.spotlight.agendaBody':
       'Aquí verás tus prioridades del día sin listas interminables ni saturación.',
@@ -66,6 +84,23 @@ export const home = {
     'home.plan.emptyFocus': 'Sesión libre',
   },
   en: {
+    'home.bubble.carga_alta': 'You have {pending} pending. Just {minutes} min on {title}?',
+    'home.bubble.oportunidad': 'One step is enough. {minutes} min on {title}?',
+    'home.bubble.celebracion': 'You finished {done} of {total} today. Shall we review what’s left?',
+    'home.bubble.clima_demo': 'Demo, no live weather. A plan B for {title}?',
+    'home.bubble.draft.carga_alta':
+      'I have {pending} activities pending today. I want to spend at most {minutes} minutes on {title}, calmly. What small step could I take?',
+    'home.bubble.draft.oportunidad':
+      'My next step is {title}. I want to spend {minutes} minutes on it, without automatically rescheduling anything. How could I start?',
+    'home.bubble.draft.celebracion':
+      'I completed {done} of {total} activities today. I want to acknowledge that progress and review what’s left without pressure. Where shall we go next?',
+    'home.bubble.draft.clima_demo':
+      'This is a demo, with no real forecast: if the weather changed, I would like to consider a plan B for {title}. Do not change my schedule. What small alternative could work?',
+    'home.bubble.openLabel': 'Sui: {message}',
+    'home.bubble.openHint': 'Opens chat with an editable draft. Does not send the message.',
+    'home.bubble.dismiss': 'Hide Sui suggestions for today',
+    'home.bubble.draftErrorTitle': 'Draft not saved',
+    'home.bubble.draftError': 'Could not save your draft. Tap the suggestion to try again.',
     'home.spotlight.agendaTitle': 'Your focus today',
     'home.spotlight.agendaBody':
       'Here you’ll see your day’s priorities without endless lists or clutter.',

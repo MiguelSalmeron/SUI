@@ -1,12 +1,28 @@
 export const chat = {
   es: {
+    'chat.activity.goals': 'Viendo tus metas…',
+    'chat.activity.habits': 'Tomando en cuenta tus hábitos…',
+    'chat.activity.next': 'Preparando tu siguiente paso…',
+    'chat.activity.waiting': 'Esperando respuesta…',
+    'chat.quick.plan': 'Planear mi día',
+    'chat.quick.now': '¿Qué hago ahora?',
+    'chat.quick.goals': 'Revisar mis metas',
+    'chat.quick.habit': 'Retomar un hábito',
+    'chat.quick.planPrompt':
+      'Ayudame a elegir un primer paso para hoy según mis metas y hábitos disponibles.',
+    'chat.quick.nowPrompt':
+      '¿Qué acción concreta de hasta 20 minutos puedo hacer ahora según mis metas y hábitos disponibles?',
+    'chat.quick.goalsPrompt':
+      'Ayudame a revisar las metas que tenés como contexto y elegir un pequeño avance.',
+    'chat.quick.habitPrompt':
+      'Ayudame a retomar uno de mis hábitos disponibles con un paso pequeño.',
     'chat.assistantName': 'Sui',
     'chat.presence.concern': 'Estoy aquí contigo',
     'chat.clearTitle': 'Borrar conversación',
     'chat.clearBody': '¿Seguro que quieres limpiar el chat?',
     'chat.clear': 'Limpiar',
     'chat.delete': 'Borrar',
-    'chat.hello': 'Hola',
+    'chat.hello': '¿En qué avanzamos hoy?',
     'chat.empty': 'Estoy aquí para escucharte. Cuéntame cómo te sientes hoy.',
     'chat.localTtl':
       'Tu conversación se guarda sólo en este dispositivo y se borra automáticamente a las 48 horas.',
@@ -27,13 +43,28 @@ export const chat = {
     'chat.connectionLost': 'Se cortó la conexión. Tu mensaje está a salvo.',
   },
   en: {
+    'chat.activity.goals': 'Looking at your goals…',
+    'chat.activity.habits': 'Taking your habits into account…',
+    'chat.activity.next': 'Preparing your next step…',
+    'chat.activity.waiting': 'Waiting for a response…',
+    'chat.quick.plan': 'Plan my day',
+    'chat.quick.now': 'What should I do now?',
+    'chat.quick.goals': 'Review my goals',
+    'chat.quick.habit': 'Resume a habit',
+    'chat.quick.planPrompt':
+      'Help me choose a first step for today based on my available goals and habits.',
+    'chat.quick.nowPrompt':
+      'What concrete action of up to 20 minutes can I take now based on my available goals and habits?',
+    'chat.quick.goalsPrompt':
+      'Help me review the goals included in your context and choose a small step forward.',
+    'chat.quick.habitPrompt': 'Help me resume one of my available habits with a small step.',
     'chat.assistantName': 'Sui',
     'chat.presence.concern': 'I’m here with you',
     'chat.clearTitle': 'Delete conversation',
     'chat.clearBody': 'Are you sure you want to clear this chat?',
     'chat.clear': 'Clear',
     'chat.delete': 'Delete',
-    'chat.hello': 'Hello',
+    'chat.hello': 'What shall we work on today?',
     'chat.empty': 'I’m here to listen. Tell me how you feel today.',
     'chat.localTtl':
       'Your conversation stays only on this device and is deleted automatically after 48 hours.',

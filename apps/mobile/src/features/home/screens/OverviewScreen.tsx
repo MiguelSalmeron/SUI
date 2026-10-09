@@ -1,5 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  FlatList,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import {
   useFocusEffect,
@@ -16,6 +25,7 @@ import {
   useAppTheme,
 } from '@/shared/theme/theme';
 import { Skeleton } from '@/shared/ui/Skeleton';
+import { saveChatDraft } from '@/features/chat/public';
 import { buildUnifiedTimeline, loadCachedGoogleEvents } from '@/features/calendar/public';
 import {
   hasActivePomodoroSession,
@@ -33,6 +43,8 @@ import { FirstRunSpotlight } from '../components/FirstRunSpotlight';
 import { ResumeNudge } from '../components/ResumeNudge';
 import { StarterSeedBanner } from '../components/StarterSeedBanner';
 import { TodayPlanCard } from '../components/TodayPlanCard';
+import { SuiBubble } from '../components/SuiBubble';
+import { useSuiContext } from '../hooks/useSuiContext';
 import { useFirstRunSpotlight } from '../hooks/useFirstRunSpotlight';
 import { buildDayPlan, type PlanStep } from '../model/dayPlan';
 
@@ -71,18 +83,30 @@ export const OverviewScreen = () => {
   const dismissSeeded = useProductivityStore((s) => s.dismissSeeded);
 
   const [googleEvents, setGoogleEvents] = useState<GoogleEvent[]>([]);
-  const todayKey = localDateKey();
+  const [now, setNow] = useState(() => new Date());
+  const openingChat = useRef(false);
+  const todayKey = localDateKey(now);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      loadCachedGoogleEvents()
-        .then((events) => {
-          if (active) setGoogleEvents(events);
-        })
-        .catch(() => undefined);
+      const refresh = () => {
+        setNow(new Date());
+        void loadCachedGoogleEvents()
+          .then((events) => {
+            if (active) setGoogleEvents(events);
+          })
+          .catch(() => undefined);
+      };
+      refresh();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') refresh();
+      });
+      const timer = setInterval(() => setNow(new Date()), 60_000);
       return () => {
         active = false;
+        subscription.remove();
+        clearInterval(timer);
       };
     }, []),
   );
@@ -107,14 +131,24 @@ export const OverviewScreen = () => {
   const progress = actionableItems.length
     ? Math.round((completedCount / actionableItems.length) * 100)
     : 0;
-  // Todavía no hay selector de energía ni de tiempo en Inicio: con los valores
-  // neutros el plan sale con su tope de 3 pasos. `todayKey` en las dependencias
-  // fuerza recalcular al cruzar la medianoche.
   const dayPlan = useMemo(
-    () => buildDayPlan({ goals, habits, energy: 'normal', availableTime: null, now: new Date() }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [goals, habits, todayKey],
+    () => buildDayPlan({ goals, habits, energy: 'normal', availableTime: null, now }),
+    [goals, habits, now],
   );
+  const bubble = useSuiContext({ goals, habits, timelineItems, dayPlan, now }, localLoaded);
+
+  const openBubble = async () => {
+    if (!bubble.context || openingChat.current) return;
+    openingChat.current = true;
+    try {
+      await saveChatDraft(t(bubble.context.draftKey, bubble.context.values));
+      navigation.navigate('Chat', { focusInput: true });
+    } catch {
+      Alert.alert(t('home.bubble.draftErrorTitle'), t('home.bubble.draftError'));
+    } finally {
+      openingChat.current = false;
+    }
+  };
 
   const focusStep = (step: PlanStep) => {
     // Si la sesión corre o quedó pausada, conservá su objetivo y duración: sólo
@@ -191,6 +225,13 @@ export const OverviewScreen = () => {
               </Text>
               <Text style={styles.subtitle}>{t('home.subtitle')}</Text>
             </View>
+            {!emptyState && bubble.context ? (
+              <SuiBubble
+                context={bubble.context}
+                onOpen={() => void openBubble()}
+                onDismiss={bubble.dismiss}
+              />
+            ) : null}
             {emptyState ? (
               <View style={styles.firstRunCard}>
                 <SuiDoodle variant="sprout" size={72} color={colors.primary} />

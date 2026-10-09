@@ -16,6 +16,7 @@ jest.mock('@/shared/theme/theme', () => ({
     type: { bodyLg: {}, bodyMd: {}, labelMd: {}, labelXs: {} },
   }),
 }));
+jest.mock('@/shared/ui/SuiAnimatedMark', () => ({ SuiAnimatedMark: () => null }));
 jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
 jest.mock('@/shared/ui/SuiMark', () => ({ SuiAvatar: jest.fn(() => null) }));
 jest.mock('@/shared/i18n/i18n', () => ({
@@ -38,7 +39,7 @@ jest.mock('@/shared/ui/motion/useReduceMotion', () => ({ useReduceMotion: () => 
 const baseTime = 1759792800000;
 
 describe('ChatMessage', () => {
-  it('muestra tu burbuja sin acciones', async () => {
+  it('muestra superficie discreta del usuario sin acciones', async () => {
     const screen = await render(
       <ChatMessage
         message={{ id: 'u1', role: 'user', content: 'Me cuesta arrancar', createdAt: baseTime }}
@@ -46,6 +47,9 @@ describe('ChatMessage', () => {
     );
 
     expect(screen.getByText('Me cuesta arrancar')).toBeTruthy();
+    expect(screen.getByTestId('chat-user-surface').props.style).toEqual(
+      expect.objectContaining({ backgroundColor: '#eee', borderRadius: 18 }),
+    );
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'chat.retry' })).toBeNull();
   });
@@ -68,6 +72,8 @@ describe('ChatMessage', () => {
         onRetry={onRetry}
       />,
     );
+    expect(last.getByTestId('chat-assistant-content').props.style.backgroundColor).toBeUndefined();
+    expect(last.getByTestId('chat-assistant-content').props.style.borderWidth).toBeUndefined();
     await fireEvent.press(last.getByRole('button', { name: 'chat.retry' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -105,7 +111,7 @@ describe('ChatMessage', () => {
 
     expect(screen.getByText('Voy ')).toBeTruthy();
     expect(screen.getByTestId('streaming-cursor', { includeHiddenElements: true })).toBeTruthy();
-    expect(jest.mocked(SuiAvatar).mock.calls.at(-1)?.[0]).toEqual({ size: 20 });
+    expect(jest.mocked(SuiAvatar).mock.calls.at(-1)?.[0]).toEqual({ size: 36 });
     await fireEvent.press(screen.getByRole('button', { name: 'chat.stop' }));
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();
@@ -120,6 +126,7 @@ describe('ChatMessage', () => {
       />,
     );
     expect(waiting.getByText('chat.thinking')).toBeTruthy();
+    expect(waiting.getByTestId('chat-thinking', { includeHiddenElements: true })).toBeTruthy();
     expect(waiting.queryByTestId('streaming-cursor', { includeHiddenElements: true })).toBeNull();
 
     const failed = await render(

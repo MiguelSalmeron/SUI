@@ -16,8 +16,8 @@ import {
   SafeAreaView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   TextInput,
+  ScrollView,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
@@ -25,11 +25,13 @@ import {
   AppTheme,
   SPACING,
   SCREEN_CONTENT_BOTTOM_PADDING,
+  SCREEN_MAX_CONTENT_WIDTH,
   useAppTheme,
 } from '@/shared/theme/theme';
 import { ChatMessage } from '../components/ChatMessage';
 import { SuiDock } from '../components/SuiDock';
-import { useSuiPresence } from '../hooks/useSuiPresence';
+import { activityForProfile, deriveChatPhase } from '../model/chatActivity';
+import type { TranslationKey } from '@/shared/i18n/translations';
 import { ChatInput } from '../components/ChatInput';
 import { EmergencyOverlay } from '../components/EmergencyOverlay';
 import { useChatStore } from '../store/useChatStore';
@@ -42,9 +44,11 @@ import { useProductivityStore } from '@/shared/domain/productivity/public';
 import { useI18n } from '@/shared/i18n/i18n';
 import { AuthContext } from '@/features/auth/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
+import type { RootStackParamList } from '@/shared/navigation/types';
+import { CHAT_DRAFT_KEY } from '../services/chatDraft';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 
-/** Borrador aparte del historial: sobrevivir a salir sin ensuciar `sui-chat-v1`. */
-export const CHAT_DRAFT_KEY = 'sui-chat-draft-v1';
+export { CHAT_DRAFT_KEY } from '../services/chatDraft';
 
 /** Momento local pa anclar el tono sin pedir la hora al usuario. */
 const getTimeOfDay = (now = new Date()): 'morning' | 'afternoon' | 'evening' | 'night' => {
@@ -55,16 +59,19 @@ const getTimeOfDay = (now = new Date()): 'morning' | 'afternoon' | 'evening' | '
   return 'night';
 };
 
-type WaitingPhase = 'thinking' | 'remembering' | null;
-
 interface Props {
   navigation: {
     goBack: () => void;
     setOptions: (options: Record<string, unknown>) => void;
+    addListener?: (
+      event: 'transitionEnd',
+      callback: (event: { data: { closing: boolean } }) => void,
+    ) => () => void;
   };
+  route?: { params?: RootStackParamList['Chat'] };
 }
 
-export const ChatScreen = ({ navigation }: Props) => {
+export const ChatScreen = ({ navigation, route }: Props) => {
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const messages = useChatStore((s) => s.messages);
@@ -81,86 +88,64 @@ export const ChatScreen = ({ navigation }: Props) => {
   const goals = useProductivityStore((state) => state.goals);
   const habits = useProductivityStore((state) => state.habits);
   const streak = useProductivityStore((state) => state.streak);
+  const localLoaded = useProductivityStore((state) => state.localLoaded);
   const { locale, t } = useI18n();
   const { user } = useContext(AuthContext);
 
   const [crisisConfig, setCrisisConfig] = useState<CrisisConfig>(DEFAULT_CRISIS_CONFIG);
   const [overlayVisible, setOverlayVisible] = useState(false);
   const [draft, setDraft] = useState('');
-  // Fijate que la espera es estado de pantalla, no persistido: si salís y
-  // volvés, no hay frase vieja colgada, sólo el borrador.
-  const [waitingPhase, setWaitingPhase] = useState<WaitingPhase>(null);
-
+  const [clearVisible, setClearVisible] = useState(false);
+  const [activity, setActivity] = useState<{ assistantId: string; label: TranslationKey } | null>(
+    null,
+  );
   const listRef = useRef<FlatList<ChatMessageType>>(null);
   const controllerRef = useRef<StreamController | null>(null);
+  const requestRef = useRef<string | null>(null);
   const inputRef = useRef<TextInput>(null);
-  const waitTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const busy = streamingId !== null;
-  const activeGoalsCount = useMemo(() => goals.filter((goal) => !goal.completed).length, [goals]);
+  const scrollFrame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
+  const followEnd = useRef(true);
+  const userScrolling = useRef(false);
+  const activeMessage = messages.find((message) => message.id === streamingId);
   const lastAssistantId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       if (messages[i].role === 'assistant') return messages[i].id;
     }
     return null;
   }, [messages]);
-  const { presence, speakSignal, label } = useSuiPresence({
-    streamingMessage: streamingId
-      ? messages.find((message) => message.id === streamingId)
-      : undefined,
-    lastAssistant: messages.find((message) => message.id === lastAssistantId),
-    waitingPhase,
-    overlayVisible,
-    draft,
-  });
+  const phase = deriveChatPhase(
+    activeMessage,
+    messages.find((message) => message.id === lastAssistantId),
+  );
+  const busy = streamingId !== null;
+  const waitingText = t(
+    activity?.assistantId === streamingId ? activity.label : 'chat.activity.waiting',
+  );
   const headerTitle = useCallback(
-    () => <SuiDock presence={presence} speakSignal={speakSignal} label={label} />,
-    [presence, speakSignal, label],
+    () => <SuiDock presence="resting" speakSignal={0} label={null} animated={false} />,
+    [],
   );
   const suggestions = useMemo(
     () => [
-      t('chat.suggestionPrioritize'),
-      t('chat.suggestionSplitGoal'),
-      t('chat.suggestionResumeHabit'),
-      t('chat.suggestionFirstStep'),
+      { label: t('chat.quick.plan'), prompt: t('chat.quick.planPrompt') },
+      { label: t('chat.quick.now'), prompt: t('chat.quick.nowPrompt') },
+      { label: t('chat.quick.goals'), prompt: t('chat.quick.goalsPrompt') },
+      { label: t('chat.quick.habit'), prompt: t('chat.quick.habitPrompt') },
     ],
     [t],
   );
+  const clearWaiting = useCallback(() => setActivity(null), []);
 
-  const clearWaiting = useCallback(() => {
-    waitTimers.current.forEach((timer) => clearTimeout(timer));
-    waitTimers.current = [];
-    setWaitingPhase(null);
-  }, []);
-
-  // La frase sólo aparece si la espera es real: antes de 600 ms no se muestra
-  // nada para no inventar una espera que no existió.
-  const scheduleWaiting = useCallback(
-    (assistantId: string, hasActiveGoals: boolean) => {
-      clearWaiting();
-      const thinkingTimer = setTimeout(() => {
-        const current = useChatStore.getState().messages.find((m) => m.id === assistantId);
-        if (current && current.streaming && current.content.length === 0) {
-          setWaitingPhase('thinking');
-        }
-      }, 600);
-      const rememberingTimer = setTimeout(() => {
-        const current = useChatStore.getState().messages.find((m) => m.id === assistantId);
-        if (current && current.streaming && current.content.length === 0 && hasActiveGoals) {
-          setWaitingPhase('remembering');
-        }
-      }, 1200);
-      waitTimers.current = [thinkingTimer, rememberingTimer];
-    },
-    [clearWaiting],
-  );
-
-  const confirmClear = useCallback(() => {
-    Alert.alert(t('chat.clearTitle'), t('chat.clearBody'), [
-      { text: t('common.cancel'), style: 'cancel' },
-      { text: t('chat.delete'), style: 'destructive', onPress: () => clear() },
-    ]);
-  }, [clear, t]);
+  const confirmClear = useCallback(() => setClearVisible(true), []);
+  const cancelClear = useCallback(() => setClearVisible(false), []);
+  const handleClear = useCallback(() => {
+    requestRef.current = null;
+    controllerRef.current?.cancel();
+    controllerRef.current = null;
+    clearWaiting();
+    clear();
+    setClearVisible(false);
+  }, [clear, clearWaiting]);
 
   // Header nativo: el botón de retorno lo provee el Stack (flecha nativa).
   useLayoutEffect(() => {
@@ -194,18 +179,46 @@ export const ChatScreen = ({ navigation }: Props) => {
       .catch(() => undefined);
     return () => {
       active = false;
+      const ownedId = requestRef.current;
+      requestRef.current = null;
       controllerRef.current?.cancel();
+      controllerRef.current = null;
+      if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = null;
       // Al salir, el mensaje no puede quedar en streaming:true (se
       // persistiría así en `sui-chat-v1`): se conserva el texto parcial y se
       // apaga el cursor.
       const pendingId = useChatStore.getState().streamingId;
-      if (pendingId) useChatStore.getState().finalizeAssistant(pendingId);
-      waitTimers.current.forEach((timer) => clearTimeout(timer));
+      if (pendingId && pendingId === ownedId) useChatStore.getState().finalizeAssistant(pendingId);
     };
   }, [locale, pruneExpired]);
 
+  useEffect(() => {
+    if (!route?.params?.focusInput) return;
+    let active = true;
+    let frame: ReturnType<typeof requestAnimationFrame>;
+    const focus = () => {
+      frame = requestAnimationFrame(() => {
+        if (active) inputRef.current?.focus();
+      });
+    };
+    const unsubscribe = navigation.addListener?.('transitionEnd', (event) => {
+      if (!event.data.closing) focus();
+    });
+    focus();
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      unsubscribe?.();
+    };
+  }, [navigation, route?.params?.focusInput]);
+
   const scrollToEnd = useCallback(() => {
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+    if (!followEnd.current || scrollFrame.current !== null) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      if (followEnd.current) listRef.current?.scrollToEnd({ animated: false });
+    });
   }, []);
 
   const persistDraft = useCallback((value: string) => {
@@ -226,33 +239,44 @@ export const ChatScreen = ({ navigation }: Props) => {
 
   const openStream = useCallback(
     (payload: PromptMessage[], assistantId: string) => {
+      const isCurrent = () =>
+        requestRef.current === assistantId && useChatStore.getState().streamingId === assistantId;
       streamChat(payload, {
         onChunk: (delta) => {
-          // Con el primer chunk se cae la frase de espera y queda el cursor.
-          if (useChatStore.getState().streamingId === assistantId) {
-            clearWaiting();
-          }
+          if (!delta || !isCurrent()) return;
+          clearWaiting();
           appendChunk(assistantId, delta);
           scrollToEnd();
         },
         onDone: () => {
+          if (!isCurrent()) return;
+          requestRef.current = null;
+          controllerRef.current = null;
           clearWaiting();
           finalizeAssistant(assistantId);
         },
         onError: () => {
+          if (!isCurrent()) return;
+          requestRef.current = null;
+          controllerRef.current = null;
           clearWaiting();
           markError(assistantId);
         },
-      }).then((controller) => {
-        // Si ya se pidió detener (o el stream terminó) antes de que llegara
-        // el controller, cancelalo al recibirlo y no lo guardés: sino el
-        // `then` reviviría un stream que el usuario ya detuvo.
-        if (useChatStore.getState().streamingId !== assistantId) {
-          controller.cancel();
-          return;
-        }
-        controllerRef.current = controller;
-      });
+      })
+        .then((controller) => {
+          if (!isCurrent()) {
+            controller.cancel();
+            return;
+          }
+          controllerRef.current = controller;
+          setActivity(null);
+        })
+        .catch(() => {
+          if (!isCurrent()) return;
+          requestRef.current = null;
+          clearWaiting();
+          markError(assistantId);
+        });
     },
     [appendChunk, clearWaiting, finalizeAssistant, markError, scrollToEnd],
   );
@@ -263,11 +287,11 @@ export const ChatScreen = ({ navigation }: Props) => {
     () =>
       buildEmotionalProfile({
         name: user?.displayName ?? '',
-        goals: goals
+        goals: (localLoaded ? goals : [])
           .filter((goal) => !goal.completed)
           .slice(0, 3)
           .map((goal) => `${goal.title} (${goal.progress}%)`),
-        habits: habits
+        habits: (localLoaded ? habits : [])
           .filter((habit) => !habit.completed)
           .slice(0, 3)
           .map((habit) =>
@@ -277,12 +301,29 @@ export const ChatScreen = ({ navigation }: Props) => {
         streak,
         locale,
       }),
-    [goals, habits, locale, streak, user?.displayName],
+    [goals, habits, localLoaded, locale, streak, user?.displayName],
+  );
+
+  const beginRequest = useCallback(
+    (text: string) => {
+      const assistantId = startAssistantMessage();
+      requestRef.current = assistantId;
+      if (suggestions.slice(0, 2).some((suggestion) => suggestion.prompt === text)) {
+        setActivity({ assistantId, label: 'chat.activity.next' });
+      }
+      const profileCard = buildProfileCard();
+      const payload = buildPayload(profileCard, useChatStore.getState().messages);
+      setActivity({ assistantId, label: activityForProfile(profileCard) });
+      followEnd.current = true;
+      scrollToEnd();
+      openStream(payload, assistantId);
+    },
+    [startAssistantMessage, suggestions, buildProfileCard, scrollToEnd, openStream],
   );
 
   const handleSend = useCallback(
     (text: string) => {
-      if (busy) return;
+      if (busy || requestRef.current) return;
 
       // Protocolo de intervención: validación en cliente ANTES del envío.
       // Si hay crisis, el borrador queda en la cápsula para que lo reformulés.
@@ -296,32 +337,15 @@ export const ChatScreen = ({ navigation }: Props) => {
       setDraft('');
       AsyncStorage.removeItem(CHAT_DRAFT_KEY).catch(() => undefined);
 
-      // El payload se arma con el historial fresco (incluye el mensaje recién
-      // agregado) tomado del estado actual del store.
-      const profileCard = buildProfileCard();
-      const payload = buildPayload(profileCard, useChatStore.getState().messages);
-
-      const assistantId = startAssistantMessage();
-      scheduleWaiting(assistantId, activeGoalsCount > 0);
-      scrollToEnd();
-      openStream(payload, assistantId);
+      beginRequest(text);
     },
-    [
-      busy,
-      crisisConfig,
-      addUserMessage,
-      buildProfileCard,
-      startAssistantMessage,
-      scheduleWaiting,
-      activeGoalsCount,
-      scrollToEnd,
-      openStream,
-    ],
+    [busy, crisisConfig, addUserMessage, beginRequest],
   );
 
   const handleStop = useCallback(() => {
     if (!streamingId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    requestRef.current = null;
     controllerRef.current?.cancel();
     controllerRef.current = null;
     // Se conserva lo ya escrito: finalizar no borra el texto parcial.
@@ -331,7 +355,7 @@ export const ChatScreen = ({ navigation }: Props) => {
 
   const handleRetry = useCallback(
     (failedAssistantId?: string) => {
-      if (busy) return;
+      if (busy || requestRef.current) return;
       const lastText = useChatStore.getState().lastSentText;
       if (!lastText) return;
 
@@ -347,67 +371,67 @@ export const ChatScreen = ({ navigation }: Props) => {
         removeMessage(target.id);
       }
 
-      const profileCard = buildProfileCard();
-      const payload = buildPayload(profileCard, useChatStore.getState().messages);
-      const assistantId = startAssistantMessage();
-      scheduleWaiting(assistantId, activeGoalsCount > 0);
-      scrollToEnd();
-      openStream(payload, assistantId);
+      beginRequest(lastText);
     },
-    [
-      busy,
-      buildProfileCard,
-      removeMessage,
-      startAssistantMessage,
-      scheduleWaiting,
-      activeGoalsCount,
-      scrollToEnd,
-      openStream,
-    ],
+    [busy, removeMessage, beginRequest],
   );
 
   const renderItem = useCallback(
     ({ item }: { item: ChatMessageType }) => (
       <ChatMessage
         message={item}
+        waitingText={item.id === streamingId && phase === 'thinking' ? waitingText : null}
+        isActive={item.id === streamingId}
         isLastAssistant={item.role === 'assistant' && item.id === lastAssistantId}
-        onRetry={() => handleRetry(item.id)}
+        onRetry={handleRetry}
         onStop={handleStop}
       />
     ),
-    [lastAssistantId, handleRetry, handleStop],
+    [lastAssistantId, handleRetry, handleStop, streamingId, phase, waitingText],
   );
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <ConfirmModal
+        visible={clearVisible}
+        title={t('chat.clearTitle')}
+        message={t('chat.clearBody')}
+        confirmLabel={t('chat.delete')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onConfirm={handleClear}
+        onCancel={cancelClear}
+        testID="chat-clear-confirmation"
+      />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
         {messages.length === 0 ? (
-          <View style={styles.empty}>
+          <ScrollView contentContainerStyle={styles.empty} keyboardShouldPersistTaps="handled">
             <Text style={styles.emptyTitle}>{t('chat.hello')}</Text>
             <Text style={styles.emptyText}>{t('chat.empty')}</Text>
             <View style={styles.suggestions}>
               {suggestions.map((suggestion) => (
                 <TouchableOpacity
-                  key={suggestion}
+                  key={suggestion.label}
                   style={styles.suggestion}
                   onPress={() => {
-                    handleDraftChange(suggestion);
+                    handleDraftChange(suggestion.prompt);
                     requestAnimationFrame(() => inputRef.current?.focus());
                   }}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.suggestionText}>{suggestion}</Text>
+                  <Text style={styles.suggestionText}>{suggestion.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
             <Text style={styles.emptyNote}>{t('chat.localTtl')}</Text>
-          </View>
+          </ScrollView>
         ) : (
           <FlatList
+            testID="chat-messages"
             ref={listRef}
             data={messages}
             keyExtractor={(item) => item.id}
@@ -415,9 +439,54 @@ export const ChatScreen = ({ navigation }: Props) => {
             contentContainerStyle={styles.listContent}
             onContentSizeChange={scrollToEnd}
             keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={() => {
+              userScrolling.current = true;
+              followEnd.current = false;
+            }}
+            onScrollEndDrag={() => {
+              userScrolling.current = false;
+            }}
+            onMomentumScrollBegin={() => {
+              userScrolling.current = true;
+            }}
+            onMomentumScrollEnd={() => {
+              userScrolling.current = false;
+            }}
+            onScroll={({ nativeEvent }) => {
+              if (!userScrolling.current) return;
+              const distance =
+                nativeEvent.contentSize.height -
+                nativeEvent.layoutMeasurement.height -
+                nativeEvent.contentOffset.y;
+              followEnd.current = distance <= SPACING.xl;
+            }}
+            scrollEventThrottle={16}
           />
         )}
 
+        {messages.length > 0 && phase === 'idle' && !busy && (
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            style={styles.quickRow}
+            contentContainerStyle={styles.quickContent}
+          >
+            {suggestions.map((suggestion) => (
+              <TouchableOpacity
+                key={suggestion.label}
+                style={styles.suggestion}
+                accessibilityRole="button"
+                onPress={() => {
+                  handleDraftChange(suggestion.prompt);
+                  requestAnimationFrame(() => inputRef.current?.focus());
+                }}
+              >
+                <Text style={styles.suggestionText}>{suggestion.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
         <ChatInput
           busy={busy}
           text={draft}
@@ -455,11 +524,14 @@ const createStyles = ({ colors, type }: AppTheme) =>
       color: colors.primary,
     },
     listContent: {
+      width: '100%',
+      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      alignSelf: 'center',
       padding: SPACING.lg,
       paddingBottom: SCREEN_CONTENT_BOTTOM_PADDING + SPACING.lg,
     },
     empty: {
-      flex: 1,
+      flexGrow: 1,
       justifyContent: 'center',
       alignItems: 'center',
       padding: SPACING.xl,
@@ -481,6 +553,8 @@ const createStyles = ({ colors, type }: AppTheme) =>
       textAlign: 'center',
       opacity: 0.8,
     },
+    quickRow: { flexGrow: 0, flexShrink: 0 },
+    quickContent: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
     suggestions: {
       width: '100%',
       maxWidth: 480,
@@ -495,7 +569,7 @@ const createStyles = ({ colors, type }: AppTheme) =>
       justifyContent: 'center',
       paddingHorizontal: SPACING.md,
       borderRadius: 22,
-      backgroundColor: colors.primaryContainer,
+      backgroundColor: colors.surfaceContainerLow,
     },
-    suggestionText: { ...type.labelMd, color: colors.onPrimaryContainer },
+    suggestionText: { ...type.labelMd, color: colors.onSurface },
   });

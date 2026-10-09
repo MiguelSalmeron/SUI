@@ -1,4 +1,6 @@
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { localDateKey } from '@/shared/domain/productivity/pure';
 import type { Goal, Habit } from '@/shared/types/models';
 
@@ -42,8 +44,19 @@ const mockState = {
 };
 
 jest.mock('@react-navigation/native', () => ({
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (callback: () => void) => require('react').useEffect(callback, [callback]),
   useNavigation: () => mockNavigation,
+}));
+jest.mock('@/features/chat/public', () => ({
+  saveChatDraft: jest.requireActual('../../../chat/services/chatDraft').saveChatDraft,
+}));
+jest.mock('@/features/accountability/public', () => ({
+  ...jest.requireActual('../../../accountability/model/commitmentRules'),
+  useAccountabilityStore: (selector: (state: object) => unknown) =>
+    selector({
+      stateLoaded: true,
+      profile: { quietHours: { startMinute: 1320, endMinute: 420 }, restDays: [] },
+    }),
 }));
 jest.mock('@/features/calendar/public', () => ({
   buildUnifiedTimeline: () => [],
@@ -100,6 +113,7 @@ describe('OverviewScreen vacío', () => {
     expect(screen.queryByText('home.dailyProgress')).toBeNull();
     expect(screen.queryByText('home.agenda')).toBeNull();
     expect(screen.queryByTestId('pomodoro-card')).toBeNull();
+    expect(screen.queryByTestId('sui-bubble')).toBeNull();
   });
 
   it('muestra la tarjeta Pomodoro con datos y abre la sesión', async () => {
@@ -190,12 +204,47 @@ describe('OverviewScreen con plan del día', () => {
     mockPomodoro.sessionMinutes = null;
     mockPomodoro.secondsLeft = 1500;
     mockState.lastCompletedDate = undefined;
+    await AsyncStorage.clear();
+    useSettingsStore.setState({ contextualHomeEnabled: true });
     fullDay();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('una burbuja abre chat con draft persistido y foco; descarte sobrevive remontaje', async () => {
+    const screen = await render(<OverviewScreen />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(screen.getAllByTestId('sui-bubble')).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('sui-bubble-open'));
+    expect(await AsyncStorage.getItem('sui-chat-draft-v1')).toContain(
+      'home.bubble.draft.oportunidad',
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Chat', { focusInput: true });
+    await fireEvent.press(screen.getByTestId('sui-bubble-dismiss'));
+    expect(screen.queryByTestId('sui-bubble')).toBeNull();
+    await screen.unmount();
+    const remounted = await render(<OverviewScreen />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(remounted.queryByTestId('sui-bubble')).toBeNull();
+  });
+
+  it('off oculta burbuja inmediatamente sin tocar notificaciones', async () => {
+    const screen = await render(<OverviewScreen />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(screen.getByTestId('sui-bubble')).toBeTruthy();
+    const notifications = useSettingsStore.getState().notificationsEnabled;
+    await act(async () => useSettingsStore.getState().setContextualHomeEnabled(false));
+    expect(screen.queryByTestId('sui-bubble')).toBeNull();
+    expect(useSettingsStore.getState().notificationsEnabled).toBe(notifications);
   });
 
   it('muestra hasta 3 pasos en el orden de buildDayPlan, con origen y vencimiento', async () => {

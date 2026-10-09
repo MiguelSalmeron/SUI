@@ -8,6 +8,7 @@ import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { ChatMessage as ChatMessageType } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 import { StreamingCursor } from './StreamingCursor';
+import { ChatThinking } from './ChatThinking';
 
 interface Props {
   message: ChatMessageType;
@@ -15,22 +16,16 @@ interface Props {
   isLastAssistant?: boolean;
   /** Frase de espera honesta que pone la pantalla (null si la respuesta llegó rápido). */
   waitingText?: string | null;
-  onRetry?: () => void;
+  isActive?: boolean;
+  onRetry?: (messageId?: string) => void;
   onStop?: () => void;
 }
 
-/**
- * Burbuja del corte 1, sin componentes nuevos.
- *
- * Vos a la derecha, Sui a la izquierda con su marca de 20 dp y hora local.
- * Las acciones sólo aparecen en el último mensaje de Sui para no llenar el
- * hilo de botones repetidos. El error no inventa causas: hoy `onError` no
- * separa red del límite del proxy, así que el copy es uno solo.
- */
 export const ChatMessage = React.memo(function ChatMessage({
   message,
   isLastAssistant = false,
   waitingText = null,
+  isActive,
   onRetry,
   onStop,
 }: Props) {
@@ -61,10 +56,11 @@ export const ChatMessage = React.memo(function ChatMessage({
     }
   }, [locale, message.createdAt]);
 
-  const showWaiting = message.streaming && message.content.length === 0;
+  const active = isActive ?? !!message.streaming;
+  const showWaiting = active && message.content.length === 0;
   const showActions = !isUser && isLastAssistant;
-  const showStop = showActions && !!message.streaming;
-  const showCopyRetry = showActions && !message.streaming;
+  const showStop = showActions && active;
+  const showCopyRetry = showActions && !active;
 
   const handleCopy = async () => {
     if (!message.content) return;
@@ -88,7 +84,7 @@ export const ChatMessage = React.memo(function ChatMessage({
   if (isUser) {
     return (
       <View style={styles.userRow}>
-        <View style={styles.userBubble}>
+        <View style={styles.userBubble} testID="chat-user-surface">
           <Text style={styles.userText}>{message.content}</Text>
           {timeLabel ? <Text style={styles.userTime}>{timeLabel}</Text> : null}
         </View>
@@ -99,22 +95,26 @@ export const ChatMessage = React.memo(function ChatMessage({
   return (
     <View style={styles.botRow}>
       <View style={styles.botHeader}>
-        <SuiAvatar size={20} />
+        {showWaiting ? (
+          <ChatThinking />
+        ) : (
+          <View style={styles.identity}>
+            <SuiAvatar size={36} />
+          </View>
+        )}
         <Text style={styles.botAuthor}>{t('chat.assistantName')}</Text>
         {timeLabel ? <Text style={styles.botTime}>{timeLabel}</Text> : null}
       </View>
 
-      <View style={styles.botBubble}>
+      <View style={styles.botContent} testID="chat-assistant-content">
         {showWaiting ? (
-          waitingText ? (
-            <Text accessibilityLiveRegion="polite" style={styles.botText}>
-              {waitingText}
-            </Text>
-          ) : null
+          <Text accessibilityLiveRegion="polite" style={styles.botText}>
+            {waitingText ?? t('chat.activity.waiting')}
+          </Text>
         ) : (
           <View style={styles.contentRow}>
             <Text style={styles.botText}>{message.content}</Text>
-            {message.streaming && !message.error ? <StreamingCursor /> : null}
+            {active && !message.error ? <StreamingCursor /> : null}
           </View>
         )}
         {message.error && !message.streaming && (
@@ -150,7 +150,7 @@ export const ChatMessage = React.memo(function ChatMessage({
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.actionButton}
-            onPress={onRetry}
+            onPress={() => onRetry?.(message.id)}
             accessibilityRole="button"
             accessibilityLabel={t('chat.retry')}
           >
@@ -172,27 +172,28 @@ const createStyles = ({ colors, type }: AppTheme) =>
     },
     userBubble: {
       maxWidth: '82%',
-      backgroundColor: colors.primaryContainer,
+      backgroundColor: colors.surfaceContainerLow,
       borderRadius: 18,
-      borderBottomRightRadius: 6,
       paddingHorizontal: SPACING.md,
       paddingVertical: SPACING.sm,
     },
     userText: {
       ...type.bodyLg,
-      color: colors.onPrimaryContainer,
+      color: colors.onSurface,
     },
     userTime: {
       ...type.labelXs,
-      color: colors.onPrimaryContainer,
+      color: colors.onSurface,
       opacity: 0.7,
       textAlign: 'right',
       marginTop: SPACING.xs,
     },
     botRow: {
+      width: '100%',
       alignItems: 'flex-start',
       marginBottom: SPACING.lg,
     },
+    identity: { width: 36, height: 36, justifyContent: 'center' },
     botHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -207,16 +208,7 @@ const createStyles = ({ colors, type }: AppTheme) =>
       ...type.labelXs,
       color: colors.onSurfaceVariant,
     },
-    botBubble: {
-      maxWidth: '100%',
-      backgroundColor: colors.surfaceContainerLow,
-      borderWidth: 1,
-      borderColor: colors.outlineVariant,
-      borderRadius: 18,
-      borderTopLeftRadius: 6,
-      paddingHorizontal: SPACING.md,
-      paddingVertical: SPACING.sm,
-    },
+    botContent: { width: '100%' },
     botText: {
       flexShrink: 1,
       ...type.bodyLg,
@@ -235,6 +227,7 @@ const createStyles = ({ colors, type }: AppTheme) =>
     actions: {
       flexDirection: 'row',
       gap: SPACING.xs,
+      flexWrap: 'wrap',
       marginTop: SPACING.xs,
     },
     actionButton: {
