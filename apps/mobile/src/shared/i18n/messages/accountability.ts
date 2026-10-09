@@ -29,6 +29,14 @@ export const accountability = {
       'Elige versión mínima, reprogramar o dejarlo para revisión.',
     'accountability.overdue.demanding.message':
       'La ventana terminó. Toma una decisión: mínimo, reprogramar o revisar.',
+    'accountability.lockScreen.prepare.title': 'SUI',
+    'accountability.lockScreen.prepare.body': 'Se acerca un compromiso.',
+    'accountability.lockScreen.due.title': 'SUI',
+    'accountability.lockScreen.due.body': 'Tenés un compromiso pendiente.',
+    'accountability.lockScreen.checkIn.title': 'SUI',
+    'accountability.lockScreen.checkIn.body': 'Falta una decisión sobre un compromiso.',
+    'accountability.lockScreen.overdue.title': 'SUI',
+    'accountability.lockScreen.overdue.body': 'Elegí: versión mínima, reprogramar o pausar.',
     'accountability.personality.coach.body': 'Paso a paso: {message}',
     'accountability.personality.direct.body': 'Decisión clara: {message}',
     'accountability.personality.partner.body': 'Vamos juntos: {message}',
@@ -95,7 +103,22 @@ export const accountability = {
     'accountability.settings.enabledBody':
       'Sui puede recordarte tus compromisos y pedirte una decisión.',
     'accountability.settings.enabledHint':
-      'Puedes apagarlo cuando quieras. Al apagarlo se cancelan los avisos programados.',
+      'Al activarlo te pedimos permiso del sistema. Podés apagarlo cuando quieras; al apagarlo se cancelan los avisos.',
+    'accountability.delivery.title': 'Hacé que SUI sí llegue',
+    'accountability.delivery.body':
+      'Sin el permiso de notificaciones, SUI no puede avisarte cuando empieza tu ventana.',
+    'accountability.delivery.oem':
+      'En Xiaomi, Huawei, Samsung, Oppo y Vivo, dejá SUI sin restricciones de batería y con auto-inicio. Si el sistema cierra la app, el aviso no sale.',
+    'accountability.settings.lockScreenTitle': 'Detalle en pantalla bloqueada',
+    'accountability.settings.lockScreenBody':
+      'Apagado, el aviso solo dice que tenés un compromiso. Encendido, muestra la acción.',
+    'accountability.settings.prepareTitle': 'Aviso 20 min antes',
+    'accountability.settings.prepareBody': 'Un recordatorio antes de que empiece la ventana.',
+    'accountability.suggestion.prepareTitle': 'El aviso previo no parece servirte',
+    'accountability.suggestion.prepareBody':
+      'Abriste tres veces el aviso de la hora y no el de antes. ¿Lo apagamos?',
+    'accountability.suggestion.disablePrepare': 'Apagar aviso previo',
+    'accountability.suggestion.keepPrepare': 'Seguir avisándome',
     'accountability.settings.intensityTitle': 'Intensidad por defecto',
     'accountability.settings.intensityBody': 'Se aplica a los nuevos compromisos.',
     'accountability.settings.personalityTitle': 'Estilo de acompañamiento',
@@ -152,6 +175,14 @@ export const accountability = {
       'Choose the minimum version, reschedule, or leave it for review.',
     'accountability.overdue.demanding.message':
       'The window ended. Make a decision: minimum, reschedule, or review.',
+    'accountability.lockScreen.prepare.title': 'SUI',
+    'accountability.lockScreen.prepare.body': 'A commitment is coming up.',
+    'accountability.lockScreen.due.title': 'SUI',
+    'accountability.lockScreen.due.body': 'You have a pending commitment.',
+    'accountability.lockScreen.checkIn.title': 'SUI',
+    'accountability.lockScreen.checkIn.body': 'A commitment still needs a decision.',
+    'accountability.lockScreen.overdue.title': 'SUI',
+    'accountability.lockScreen.overdue.body': 'Choose: minimum version, reschedule, or pause.',
     'accountability.personality.coach.body': 'Step by step: {message}',
     'accountability.personality.direct.body': 'Clear decision: {message}',
     'accountability.personality.partner.body': "Let's do this together: {message}",
@@ -218,7 +249,22 @@ export const accountability = {
     'accountability.settings.enabledBody':
       'Sui can remind you of your commitments and ask for a decision.',
     'accountability.settings.enabledHint':
-      'You can turn it off anytime. Turning it off cancels scheduled alerts.',
+      'Turning it on asks for system permission. You can turn it off anytime; that cancels scheduled alerts.',
+    'accountability.delivery.title': 'Help SUI actually arrive',
+    'accountability.delivery.body':
+      'Without notification permission, SUI cannot tell you when your window starts.',
+    'accountability.delivery.oem':
+      'On Xiaomi, Huawei, Samsung, Oppo, and Vivo, also set SUI to unrestricted battery and allow auto-start. If the system closes the app, the alert does not go out.',
+    'accountability.settings.lockScreenTitle': 'Detail on the lock screen',
+    'accountability.settings.lockScreenBody':
+      'Off, the alert only says you have a commitment. On, it shows the action.',
+    'accountability.settings.prepareTitle': 'Alert 20 min before',
+    'accountability.settings.prepareBody': 'A reminder before the window starts.',
+    'accountability.suggestion.prepareTitle': 'The early alert does not seem to help',
+    'accountability.suggestion.prepareBody':
+      'You opened the on-time alert three times and not the earlier one. Turn it off?',
+    'accountability.suggestion.disablePrepare': 'Turn off early alert',
+    'accountability.suggestion.keepPrepare': 'Keep reminding me',
     'accountability.settings.intensityTitle': 'Default intensity',
     'accountability.settings.intensityBody': 'Applied to new commitments.',
     'accountability.settings.personalityTitle': 'Support style',

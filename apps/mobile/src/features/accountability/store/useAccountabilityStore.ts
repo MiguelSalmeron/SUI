@@ -5,6 +5,7 @@ import {
   DEFAULT_PROFILE,
   MAX_ACTION_TEXT_LENGTH,
   MAX_COMMITMENTS,
+  MAX_NOTIFICATIONS_PER_DAY,
   type AccountabilityCommitment,
   type AccountabilityEnvelopeV1,
   type AccountabilityIntensity,
@@ -83,6 +84,15 @@ interface AccountabilityState {
     commitmentId: string,
     cycleId: string,
     fact: Omit<FollowUpFact, 'id' | 'cycleId'>,
+  ) => Promise<SaveResult>;
+  /**
+   * Registra que la persona abrió una alerta. Una vez por ciclo y etapa:
+   * reabrir la app con la misma respuesta no infla la racha del aviso previo.
+   */
+  noteNotificationOpened: (
+    commitmentId: string,
+    cycleId: string,
+    stage: string,
   ) => Promise<SaveResult>;
   /** Garantiza la existencia de los ciclos indicados (idempotente, batch). */
   ensureCycles: (
@@ -210,7 +220,19 @@ export const useAccountabilityStore = create<AccountabilityState>((set, get) => 
     updateProfile: async (patch) =>
       persist((envelope) => ({
         ...envelope,
-        profile: { ...envelope.profile, ...patch, updatedAt: nowIso() },
+        profile: {
+          ...envelope.profile,
+          ...patch,
+          ...(patch.maxNotificationsPerDay !== undefined
+            ? {
+                maxNotificationsPerDay: Math.min(
+                  Math.max(1, Math.trunc(patch.maxNotificationsPerDay)),
+                  MAX_NOTIFICATIONS_PER_DAY,
+                ),
+              }
+            : {}),
+          updatedAt: nowIso(),
+        },
       })),
 
     upsertCommitment: async (input) => {
@@ -296,6 +318,21 @@ export const useAccountabilityStore = create<AccountabilityState>((set, get) => 
             : item,
         ),
       }));
+    },
+
+    noteNotificationOpened: async (commitmentId, cycleId, stage) => {
+      const stages = new Set(['prepare', 'due', 'check_in', 'overdue']);
+      if (!stages.has(stage)) return { outcome: 'invalid', envelope: snapshot() };
+      const already = get().facts.some(
+        (fact) => fact.cycleId === cycleId && fact.kind === 'opened' && fact.value === stage,
+      );
+      if (already) return { outcome: 'saved', envelope: snapshot() };
+      return get().recordFact(commitmentId, cycleId, {
+        kind: 'opened',
+        occurredAt: nowIso(),
+        source: 'notification',
+        value: stage,
+      });
     },
 
     recordFact: async (commitmentId, cycleId, fact) => {

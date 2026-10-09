@@ -13,6 +13,7 @@ import {
   MAX_CYCLES_PER_COMMITMENT,
   MAX_FACTS,
   MAX_NOTE_LENGTH,
+  MAX_NOTIFICATIONS_PER_DAY,
   type AccountabilityCommitment,
   type AccountabilityDay,
   type AccountabilityEnvelopeV1,
@@ -23,6 +24,7 @@ import {
   type EscalationPolicy,
   type FollowUpCycle,
   type FollowUpFact,
+  type LockScreenDetail,
   type QuietHours,
   type ScheduleRule,
 } from './accountabilityTypes';
@@ -135,9 +137,20 @@ export const validateUserText = (value: unknown, max = MAX_ACTION_TEXT_LENGTH): 
 export const validateNote = (value: unknown): boolean =>
   typeof value === 'string' && value.length <= MAX_NOTE_LENGTH;
 
-type StoredProfile = Omit<AccountabilityProfile, 'weeklyDigestEnabled'> & {
+type StoredProfile = Omit<
+  AccountabilityProfile,
+  | 'weeklyDigestEnabled'
+  | 'lockScreenDetail'
+  | 'prepareNoticesEnabled'
+  | 'prepareSuggestionDismissed'
+> & {
   weeklyDigestEnabled?: boolean;
+  lockScreenDetail?: LockScreenDetail;
+  prepareNoticesEnabled?: boolean;
+  prepareSuggestionDismissed?: boolean;
 };
+
+const LOCK_SCREEN_DETAILS: LockScreenDetail[] = ['discrete', 'full'];
 
 const isProfile = (value: unknown): value is StoredProfile =>
   isRecord(value) &&
@@ -151,6 +164,9 @@ const isProfile = (value: unknown): value is StoredProfile =>
     'allowEscalation',
     'allowNotificationActions',
     'weeklyDigestEnabled',
+    'lockScreenDetail',
+    'prepareNoticesEnabled',
+    'prepareSuggestionDismissed',
     'updatedAt',
   ]) &&
   typeof value.enabled === 'boolean' &&
@@ -164,6 +180,11 @@ const isProfile = (value: unknown): value is StoredProfile =>
   typeof value.allowEscalation === 'boolean' &&
   typeof value.allowNotificationActions === 'boolean' &&
   (value.weeklyDigestEnabled === undefined || typeof value.weeklyDigestEnabled === 'boolean') &&
+  (value.lockScreenDetail === undefined ||
+    LOCK_SCREEN_DETAILS.includes(value.lockScreenDetail as LockScreenDetail)) &&
+  (value.prepareNoticesEnabled === undefined || typeof value.prepareNoticesEnabled === 'boolean') &&
+  (value.prepareSuggestionDismissed === undefined ||
+    typeof value.prepareSuggestionDismissed === 'boolean') &&
   isoTimestamp(value.updatedAt);
 
 /**
@@ -281,6 +302,15 @@ export const parseAccountabilityEnvelopeV1 = (raw: unknown): AccountabilityEnvel
     profile: {
       ...value.profile,
       weeklyDigestEnabled: value.profile.weeklyDigestEnabled ?? true,
+      lockScreenDetail: value.profile.lockScreenDetail ?? 'discrete',
+      prepareNoticesEnabled: value.profile.prepareNoticesEnabled ?? true,
+      prepareSuggestionDismissed: value.profile.prepareSuggestionDismissed ?? false,
+      // Un sobre viejo podía guardar hasta 12. El tope de producto es 6 y
+      // exigente no lo sube: recortar acá evita borrar el seguimiento.
+      maxNotificationsPerDay: Math.min(
+        value.profile.maxNotificationsPerDay,
+        MAX_NOTIFICATIONS_PER_DAY,
+      ),
     },
     commitments: value.commitments,
     cycles: value.cycles,

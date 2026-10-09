@@ -102,6 +102,26 @@ describe('accountability repository', () => {
     });
   });
 
+  it('normaliza perfiles viejos: discreto, aviso previo y tope de 6', async () => {
+    const legacy = JSON.parse(JSON.stringify(validEnvelope())) as {
+      profile: Record<string, unknown>;
+    };
+    legacy.profile.maxNotificationsPerDay = 12;
+    delete legacy.profile.lockScreenDetail;
+    delete legacy.profile.prepareNoticesEnabled;
+    delete legacy.profile.prepareSuggestionDismissed;
+    await AsyncStorage.setItem(ACCOUNTABILITY_STORAGE_KEY, JSON.stringify(legacy));
+
+    await expect(loadAccountability(null)).resolves.toMatchObject({
+      profile: {
+        maxNotificationsPerDay: 6,
+        lockScreenDetail: 'discrete',
+        prepareNoticesEnabled: true,
+        prepareSuggestionDismissed: false,
+      },
+    });
+  });
+
   it('retención: recorta ciclos por compromiso y hechos por topes', () => {
     const envelope = validEnvelope();
     const cycles = Array.from({ length: MAX_CYCLES_PER_COMMITMENT + 5 }, (_, index) => ({

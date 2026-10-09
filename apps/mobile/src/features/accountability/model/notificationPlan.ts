@@ -6,11 +6,13 @@
  * estables. Re-programar produce el mismo conjunto de IDs (idempotente).
  *
  * Este módulo no toca `expo-notifications`: el scheduler traduce el plan a
- * primitivas. Etapas MVP (plan §7.3): `prepare` (20 min antes), `due` (inicio
- * de ventana) y `check_in` (45 min después de iniciar la ventana). El copy se
- * resuelve en el scheduler con i18n; aquí sólo se decide qué y cuándo.
+ * primitivas. La intensidad decide las etapas, no solo el copy:
+ * suave = prepare + due; firme = esas dos + check_in; exigente = prepare + due
+ * + un overdue que reemplaza al check_in. Siguen siendo 3 por ciclo.
+ * El copy se resuelve en el scheduler con i18n; aquí sólo se decide qué y cuándo.
  */
 
+import type { NotificationDelivery } from '@/shared/infrastructure/notificationDelivery';
 import {
   SCHEDULING_HORIZON_DAYS,
   ESCALATION_COOLDOWN_MINUTES,
@@ -27,12 +29,13 @@ import {
   windowStartAt,
   type InterventionStage,
 } from './commitmentRules';
-import type {
-  AccountabilityCommitment,
-  AccountabilityIntensity,
-  AccountabilityPersonality,
-  AccountabilityProfile,
-  FollowUpCycle,
+import {
+  MAX_NOTIFICATIONS_PER_DAY,
+  type AccountabilityCommitment,
+  type AccountabilityIntensity,
+  type AccountabilityPersonality,
+  type AccountabilityProfile,
+  type FollowUpCycle,
 } from './accountabilityTypes';
 import { computeAccountabilityDigest, type AccountabilityDigest } from './accountabilityInsights';
 
@@ -62,6 +65,13 @@ type PlannedAlertBase = {
   titleKey: string;
   /** Clave i18n de cuerpo. */
   bodyKey: string;
+  /** Nivel de entrega Android. El scheduler lo mapea a un canal distinto. */
+  delivery: NotificationDelivery;
+  /**
+   * Re-emisión al volver a la app (ventana ya vencida). El enfriamiento de
+   * 60 min aplica solo a estas, para no comerse los avisos futuros del día.
+   */
+  escalationReissue: boolean;
 };
 
 export type PlannedCommitmentAlert = PlannedAlertBase & {
@@ -151,6 +161,33 @@ const DIGEST_COPY = {
   },
 } as const;
 
+/**
+ * Tercera intervención del ciclo. Suave no tiene. Firme pide check-in.
+ * Exigente usa overdue en ese mismo lugar, así el ciclo no pasa de tres.
+ * Sin `allowEscalation` no hay tercera: el interruptor de insistir manda.
+ */
+const thirdStage = (
+  intensity: NotificationIntensity,
+  allowEscalation: boolean,
+): CommitmentStage | null => {
+  if (!allowEscalation || intensity === 'soft') return null;
+  return intensity === 'demanding' ? 'overdue' : 'check_in';
+};
+
+/**
+ * Minimal no suena. Suave tampoco. El crítico queda solo para el overdue
+ * exigente: es la carta más fuerte de este corte, y no prende la pantalla.
+ */
+const deliveryFor = (
+  stage: InterventionStage,
+  intensity: NotificationIntensity,
+  personality: AccountabilityPersonality,
+): NotificationDelivery => {
+  if (personality === 'minimal' || stage === 'review' || intensity === 'soft') return 'informative';
+  if (stage === 'overdue') return 'critical';
+  return 'followUp';
+};
+
 const shiftMinutes = (base: Date, minutes: number): Date =>
   new Date(base.getTime() + minutes * 60_000);
 
@@ -210,16 +247,19 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
 
   const candidates: PlannedAlert[] = [];
 
+  const prepareEnabled = profile.prepareNoticesEnabled !== false;
+  const dailyCap = Math.min(profile.maxNotificationsPerDay, MAX_NOTIFICATIONS_PER_DAY);
+
   const tryAdd = (
     commitment: AccountabilityCommitment,
     cycleId: string,
     stage: CommitmentStage,
     fireAt: Date,
+    intensity: NotificationIntensity,
+    escalationReissue: boolean,
   ): void => {
     if (fireAt.getTime() <= now.getTime()) return;
     if (isInQuietHours(fireAt.getHours() * 60 + fireAt.getMinutes(), profile.quietHours)) return;
-    const effective = effectiveIntensity(commitment, profile);
-    const intensity: NotificationIntensity = effective === 'custom' ? 'firm' : effective;
     candidates.push({
       kind: 'commitment',
       identifier: notificationIdentifierFor(cycleId, stage),
@@ -230,12 +270,17 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
       titleKey: STAGE_COPY[stage].titleKey,
       bodyKey: PERSONALITY_BODY_COPY[profile.personality],
       messageKey: STAGE_MESSAGE_COPY[stage][intensity],
+      delivery: deliveryFor(stage, intensity, profile.personality),
+      escalationReissue,
     });
   };
 
   const today = toLocalDateKey(now);
   for (const commitment of activeCommitments.values()) {
     const occurrences = nextOccurrences(commitment.schedule, now, horizonDays);
+    const effective = effectiveIntensity(commitment, profile);
+    const intensity: NotificationIntensity = effective === 'custom' ? 'firm' : effective;
+    const closing = thirdStage(intensity, profile.allowEscalation);
     for (const occurrence of occurrences) {
       const commitmentId = commitmentIdFor(commitment.subjectType, commitment.subjectId);
       if (commitmentId !== commitment.id) continue; // defensa: ID debe derivar del sujeto
@@ -248,7 +293,7 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
         existingCycle?.attemptCount ?? 0,
         profile.allowEscalation,
       );
-      if (!stage) continue;
+      if (!stage || stage === 'review') continue;
 
       const start = windowStartAt(occurrence.localDate, occurrence.time);
       if (Number.isNaN(start.getTime())) continue;
@@ -259,22 +304,42 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
       // Vencidas las ventanas del día (determinado por reloj local): no reprogramar.
       if (occurrence.localDate < today) continue;
 
-      if (stage === 'prepare') {
-        tryAdd(commitment, cycleId, 'prepare', shiftMinutes(start, -PREPARE_LEAD_MINUTES));
-        tryAdd(commitment, cycleId, 'due', start);
-        tryAdd(commitment, cycleId, 'check_in', shiftMinutes(start, CHECK_IN_DELAY_MINUTES));
-      } else if (stage === 'due') {
-        tryAdd(commitment, cycleId, 'due', start);
-        tryAdd(commitment, cycleId, 'check_in', shiftMinutes(start, CHECK_IN_DELAY_MINUTES));
-      } else if (stage === 'overdue') {
-        // Una sola alerta, lo más pronto posible pero nunca en el pasado.
+      if (stage === 'overdue') {
+        if (!closing) continue;
+        // Persistente al volver: una sola re-emisión, nunca en el pasado.
+        // En exigente esa re-emisión es overdue; en firme sigue siendo check-in.
         const earliest = shiftMinutes(start, CHECK_IN_DELAY_MINUTES);
         const reissue = shiftMinutes(now, OVERDUE_REISSUE_GRACE_MINUTES);
         tryAdd(
           commitment,
           cycleId,
-          'overdue',
+          closing,
           earliest.getTime() > reissue.getTime() ? earliest : reissue,
+          intensity,
+          true,
+        );
+        continue;
+      }
+
+      if (stage === 'prepare' && prepareEnabled) {
+        tryAdd(
+          commitment,
+          cycleId,
+          'prepare',
+          shiftMinutes(start, -PREPARE_LEAD_MINUTES),
+          intensity,
+          false,
+        );
+      }
+      tryAdd(commitment, cycleId, 'due', start, intensity, false);
+      if (closing) {
+        tryAdd(
+          commitment,
+          cycleId,
+          closing,
+          shiftMinutes(start, CHECK_IN_DELAY_MINUTES),
+          intensity,
+          false,
         );
       }
     }
@@ -297,6 +362,8 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
       period,
       summary,
       fireAt: digestAt,
+      delivery: 'informative',
+      escalationReissue: false,
       ...DIGEST_COPY[period],
     });
   }
@@ -311,16 +378,16 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
   let lastEscalationAt = Number.NEGATIVE_INFINITY;
   const alerts = allocationOrder.filter((alert) => {
     if (
-      alert.stage === 'overdue' &&
+      alert.escalationReissue &&
       alert.fireAt.getTime() - lastEscalationAt < ESCALATION_COOLDOWN_MINUTES * 60_000
     ) {
       return false;
     }
     const dayKey = toLocalDateKey(alert.fireAt);
     const used = perDayCount.get(dayKey) ?? 0;
-    if (used >= profile.maxNotificationsPerDay) return false;
+    if (used >= dailyCap) return false;
     perDayCount.set(dayKey, used + 1);
-    if (alert.stage === 'overdue') lastEscalationAt = alert.fireAt.getTime();
+    if (alert.escalationReissue) lastEscalationAt = alert.fireAt.getTime();
     return true;
   });
   alerts.sort(

@@ -1,5 +1,13 @@
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import {
   SCREEN_CONTENT_BOTTOM_PADDING,
@@ -10,11 +18,13 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useI18n } from '@/shared/i18n/i18n';
+import { requestNotificationPermission } from '@/shared/infrastructure/notifications';
 import type {
   AccountabilityIntensity,
   AccountabilityPersonality,
 } from '../model/accountabilityTypes';
 import { computeAccountabilityPatterns } from '../model/accountabilityInsights';
+import { suggestDisablingPrepare } from '../model/prepareSuggestion';
 import { useAccountabilityStore } from '../store/useAccountabilityStore';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AccountabilitySettings'>;
@@ -38,6 +48,18 @@ export const AccountabilitySettingsScreen = (_props: Props) => {
 
   const activeCount = commitments.filter((item) => item.enabled).length;
   const patterns = useMemo(() => computeAccountabilityPatterns(cycles, facts), [cycles, facts]);
+  const showPrepareSuggestion =
+    profile.prepareNoticesEnabled &&
+    !profile.prepareSuggestionDismissed &&
+    suggestDisablingPrepare(facts);
+
+  const setEnabled = async (value: boolean) => {
+    // Activar es la acción explícita que permite pedir el permiso. El perfil
+    // igual se enciende si lo niegan: el seguimiento no depende del sistema,
+    // pero sin permiso no hay aviso a la hora.
+    if (value) await requestNotificationPermission();
+    await updateProfile({ enabled: value });
+  };
 
   const intensityOptions: AccountabilityIntensity[] = ['soft', 'firm', 'demanding'];
   const personalityOptions: AccountabilityPersonality[] = [
@@ -62,12 +84,43 @@ export const AccountabilitySettingsScreen = (_props: Props) => {
           </View>
           <Switch
             value={profile.enabled}
-            onValueChange={(value) => void updateProfile({ enabled: value })}
+            onValueChange={(value) => void setEnabled(value)}
             accessibilityLabel={t('accountability.settings.enabledTitle')}
           />
         </View>
         <Text style={styles.hint}>{t('accountability.settings.enabledHint')}</Text>
       </View>
+
+      {Platform.OS === 'android' ? (
+        <View style={styles.card}>
+          <Text style={styles.rowTitle}>{t('accountability.delivery.title')}</Text>
+          <Text style={styles.rowBody}>{t('accountability.delivery.body')}</Text>
+          <Text style={styles.hint}>{t('accountability.delivery.oem')}</Text>
+        </View>
+      ) : null}
+
+      {showPrepareSuggestion ? (
+        <View style={styles.card}>
+          <Text style={styles.rowTitle}>{t('accountability.suggestion.prepareTitle')}</Text>
+          <Text style={styles.rowBody}>{t('accountability.suggestion.prepareBody')}</Text>
+          <View style={styles.optionsRow}>
+            <TouchableOpacity
+              style={styles.option}
+              onPress={() => void updateProfile({ prepareNoticesEnabled: false })}
+              accessibilityRole="button"
+            >
+              <Text style={styles.optionText}>{t('accountability.suggestion.disablePrepare')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.option}
+              onPress={() => void updateProfile({ prepareSuggestionDismissed: true })}
+              accessibilityRole="button"
+            >
+              <Text style={styles.optionText}>{t('accountability.suggestion.keepPrepare')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.rowTitle}>{t('accountability.settings.personalityTitle')}</Text>
@@ -123,6 +176,41 @@ export const AccountabilitySettingsScreen = (_props: Props) => {
               </TouchableOpacity>
             );
           })}
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.switchRow}>
+          <View style={styles.switchCopy}>
+            <Text style={styles.rowTitle}>{t('accountability.settings.lockScreenTitle')}</Text>
+            <Text style={styles.rowBody}>{t('accountability.settings.lockScreenBody')}</Text>
+          </View>
+          <Switch
+            value={profile.lockScreenDetail === 'full'}
+            onValueChange={(value) =>
+              void updateProfile({ lockScreenDetail: value ? 'full' : 'discrete' })
+            }
+            accessibilityLabel={t('accountability.settings.lockScreenTitle')}
+          />
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.switchRow}>
+          <View style={styles.switchCopy}>
+            <Text style={styles.rowTitle}>{t('accountability.settings.prepareTitle')}</Text>
+            <Text style={styles.rowBody}>{t('accountability.settings.prepareBody')}</Text>
+          </View>
+          <Switch
+            value={profile.prepareNoticesEnabled}
+            onValueChange={(value) =>
+              void updateProfile({
+                prepareNoticesEnabled: value,
+                ...(value ? { prepareSuggestionDismissed: false } : {}),
+              })
+            }
+            accessibilityLabel={t('accountability.settings.prepareTitle')}
+          />
         </View>
       </View>
 

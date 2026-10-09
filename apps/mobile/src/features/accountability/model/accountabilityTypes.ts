@@ -23,6 +23,13 @@ export const MAX_CYCLES_PER_COMMITMENT = 50;
 /** Máximo de hechos retenidos en el dispositivo (compactables en fases futuras). */
 export const MAX_FACTS = 500;
 
+/**
+ * Tope de producto de avisos por día. El exigente no lo sube solo.
+ * El parser acepta hasta 12 heredados y los recorta a este tope para no
+ * borrar un sobre viejo.
+ */
+export const MAX_NOTIFICATIONS_PER_DAY = 6;
+
 /** Límite de longitud para texto libre visible al usuario. */
 export const MAX_ACTION_TEXT_LENGTH = 120;
 
@@ -34,6 +41,12 @@ export type AccountabilityIntensity = 'soft' | 'firm' | 'demanding' | 'custom';
 
 /** Tono de SUI. No es un diagnóstico: es una preferencia de copy. */
 export type AccountabilityPersonality = 'coach' | 'direct' | 'partner' | 'mentor' | 'minimal';
+
+/**
+ * Qué se lee en la pantalla bloqueada.
+ * `discrete` no incluye la acción: el celu puede quedar a la vista de otros.
+ */
+export type LockScreenDetail = 'discrete' | 'full';
 
 /** Días de la semana reutilizados del contrato compartido. */
 export type AccountabilityDay = DayOfWeek;
@@ -59,6 +72,12 @@ export interface AccountabilityProfile {
   allowEscalation: boolean;
   allowNotificationActions: boolean;
   weeklyDigestEnabled: boolean;
+  /** `discrete` por defecto: el aviso no nombra la acción. */
+  lockScreenDetail: LockScreenDetail;
+  /** Aviso `prepare`, 20 min antes. Se apaga solo si la persona lo confirma. */
+  prepareNoticesEnabled: boolean;
+  /** La persona ya dijo que quiere conservar el aviso previo. No se vuelve a preguntar. */
+  prepareSuggestionDismissed: boolean;
   updatedAt: string;
 }
 
@@ -156,6 +175,9 @@ export const DEFAULT_PROFILE: Omit<AccountabilityProfile, 'updatedAt'> = {
   allowEscalation: true,
   allowNotificationActions: true,
   weeklyDigestEnabled: true,
+  lockScreenDetail: 'discrete',
+  prepareNoticesEnabled: true,
+  prepareSuggestionDismissed: false,
 };
 
 export const EMPTY_ENVELOPE = (updatedAt = ''): AccountabilityEnvelopeV1 => ({

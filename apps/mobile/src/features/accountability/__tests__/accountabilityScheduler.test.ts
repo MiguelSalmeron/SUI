@@ -17,6 +17,7 @@ jest.mock('expo-notifications', () => ({
   AndroidImportance: {
     DEFAULT: 3,
     HIGH: 4,
+    MAX: 5,
   },
 }));
 
@@ -28,7 +29,7 @@ jest.mock('@/shared/preferences/useSettingsStore', () => ({
 
 import * as Notifications from 'expo-notifications';
 import {
-  ACCOUNTABILITY_CHANNEL,
+  ACCOUNTABILITY_DELIVERY_CHANNELS,
   ACCOUNTABILITY_ID_PREFIX,
   cancelAllAccountabilityNotifications,
   scheduleAccountabilityNotifications,
@@ -74,11 +75,14 @@ describe('accountabilityScheduler', () => {
       ] as never);
   });
 
-  it('asegura el canal de accountability y programa con payload enrutable', async () => {
+  it('usa el canal de seguimiento y no pone la acción en la pantalla bloqueada', async () => {
     const result = await scheduleAccountabilityNotifications(input({ horizonDays: 1 }));
     expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(
-      ACCOUNTABILITY_CHANNEL.id,
-      expect.objectContaining({ name: ACCOUNTABILITY_CHANNEL.name }),
+      ACCOUNTABILITY_DELIVERY_CHANNELS.followUp.id,
+      expect.objectContaining({
+        name: ACCOUNTABILITY_DELIVERY_CHANNELS.followUp.name,
+        importance: Notifications.AndroidImportance.HIGH,
+      }),
     );
     expect(result.scheduled).toBeGreaterThan(0);
     const firstCall = jest.mocked(Notifications.scheduleNotificationAsync).mock.calls[0][0];
@@ -87,7 +91,8 @@ describe('accountabilityScheduler', () => {
       type: 'accountability_follow_up',
       commitmentId: 'acc:goal:g1',
     });
-    expect(firstCall.content.title).toContain('acción');
+    expect(firstCall.content.title).toBe('SUI');
+    expect(firstCall.content.body).not.toContain('Ordenar');
   });
 
   it('es idempotente: mismos identificadores al re-ejecutar', async () => {
@@ -196,6 +201,7 @@ describe('accountabilityScheduler', () => {
           ...DEFAULT_PROFILE,
           enabled: true,
           personality: 'coach',
+          lockScreenDetail: 'full',
           updatedAt: '2026-09-01T00:00:00.000Z',
         },
         commitments: [commitment({ intensity: 'soft' })],
@@ -211,6 +217,7 @@ describe('accountabilityScheduler', () => {
           ...DEFAULT_PROFILE,
           enabled: true,
           personality: 'mentor',
+          lockScreenDetail: 'full',
           updatedAt: '2026-09-01T00:00:00.000Z',
         },
         commitments: [commitment({ intensity: 'demanding' })],
@@ -222,5 +229,33 @@ describe('accountabilityScheduler', () => {
     expect(coachBody).toContain('Paso a paso');
     expect(mentorBody).toContain('Punto de enfoque');
     expect(mentorBody).not.toBe(coachBody);
+  });
+
+  it('el overdue exigente sale por el canal crítico, sin prender pantalla', async () => {
+    await scheduleAccountabilityNotifications(
+      input({
+        horizonDays: 1,
+        commitments: [
+          commitment({ intensity: 'demanding', schedule: { kind: 'daily', time: '11:00' } }),
+        ],
+        cycles: [
+          {
+            id: 'acc:goal:g1:2026-09-08',
+            commitmentId: 'acc:goal:g1',
+            localDate: '2026-09-08',
+            time: '11:00',
+            status: 'overdue',
+            attemptCount: 0,
+          },
+        ],
+      }),
+    );
+    expect(Notifications.setNotificationChannelAsync).toHaveBeenCalledWith(
+      ACCOUNTABILITY_DELIVERY_CHANNELS.critical.id,
+      expect.objectContaining({
+        importance: Notifications.AndroidImportance.MAX,
+        enableVibrate: true,
+      }),
+    );
   });
 });

@@ -133,11 +133,16 @@ describe('planNotifications', () => {
     expect(identifiers(completed)).not.toContain('sui-accountability:acc:goal:g1:2026-09-08:due');
   });
 
-  it('overdue re-emite lo antes posible, nunca en el pasado', () => {
+  it('overdue exigente se re-emite lo antes posible, nunca en el pasado', () => {
     // Ventana de hoy a las 11:00 (ya pasó al ser 12:00), ciclo overdue.
     const plan = planNotifications(
       baseInput({
-        commitments: [commitment({ schedule: { kind: 'daily', time: '11:00' } })],
+        commitments: [
+          commitment({
+            intensity: 'demanding',
+            schedule: { kind: 'daily', time: '11:00' },
+          }),
+        ],
         cycles: [cycle({ time: '11:00', status: 'overdue' })],
       }),
     );
@@ -251,6 +256,7 @@ describe('planNotifications', () => {
       commitment({
         id: `acc:goal:g${index}`,
         subjectId: `g${index}`,
+        intensity: 'demanding',
         schedule: { kind: 'daily', time: '11:00' },
       }),
     );
@@ -266,5 +272,59 @@ describe('planNotifications', () => {
       (alert) => alert.stage === 'overdue',
     );
     expect(overdue).toHaveLength(1);
+  });
+
+  it('suave solo avisa prepare y due, en canal informativo', () => {
+    const plan = planNotifications(baseInput({ commitments: [commitment({ intensity: 'soft' })] }));
+    const today = plan.alerts.filter(
+      (alert) => alert.kind === 'commitment' && alert.cycleId.endsWith('2026-09-08'),
+    );
+    expect(today.map((alert) => alert.stage)).toEqual(['prepare', 'due']);
+    expect(today.every((alert) => alert.delivery === 'informative')).toBe(true);
+  });
+
+  it('exigente cambia el check-in por un overdue crítico', () => {
+    const plan = planNotifications(
+      baseInput({ commitments: [commitment({ intensity: 'demanding' })] }),
+    );
+    const today = plan.alerts.filter(
+      (alert) => alert.kind === 'commitment' && alert.cycleId.endsWith('2026-09-08'),
+    );
+    expect(today.map((alert) => alert.stage)).toEqual(['prepare', 'due', 'overdue']);
+    expect(today.find((alert) => alert.stage === 'prepare')?.delivery).toBe('followUp');
+    expect(today.find((alert) => alert.stage === 'overdue')?.delivery).toBe('critical');
+  });
+
+  it('personalidad mínima no sube de canal aunque la intensidad sea exigente', () => {
+    const plan = planNotifications(
+      baseInput({
+        profile: profile({ personality: 'minimal' }),
+        commitments: [commitment({ intensity: 'demanding' })],
+      }),
+    );
+    expect(plan.alerts.every((alert) => alert.delivery === 'informative')).toBe(true);
+  });
+
+  it('con el aviso previo apagado no programa prepare', () => {
+    const plan = planNotifications(
+      baseInput({ profile: profile({ prepareNoticesEnabled: false }) }),
+    );
+    expect(identifiers(plan).some((id) => id.endsWith(':prepare'))).toBe(false);
+    expect(identifiers(plan).some((id) => id.endsWith(':due'))).toBe(true);
+  });
+
+  it('el tope de producto recorta un máximo diario mayor a 6', () => {
+    const commitments = Array.from({ length: 20 }, (_, index) =>
+      commitment({ id: `acc:goal:g${index}`, subjectId: `g${index}` }),
+    );
+    const plan = planNotifications(
+      baseInput({ profile: profile({ maxNotificationsPerDay: 12 }), commitments }),
+    );
+    const perDay = new Map<string, number>();
+    for (const alert of plan.alerts) {
+      const key = `${alert.fireAt.getFullYear()}-${alert.fireAt.getMonth()}-${alert.fireAt.getDate()}`;
+      perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    }
+    expect([...perDay.values()].every((count) => count <= 6)).toBe(true);
   });
 });

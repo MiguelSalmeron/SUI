@@ -17,6 +17,7 @@ import {
   getScheduledNotificationIdentifiers,
   scheduleLocalNotification,
 } from '@/shared/infrastructure/notifications';
+import type { NotificationDelivery } from '@/shared/infrastructure/notificationDelivery';
 import type { LocalNotificationChannel } from '@/shared/infrastructure/notifications';
 import { planNotifications, type PlannedAlert } from '../model/notificationPlan';
 import type {
@@ -25,10 +26,17 @@ import type {
   FollowUpCycle,
 } from '../model/accountabilityTypes';
 
-/** Canal Android propio de accountability (plan §7.2: canales separados). */
-export const ACCOUNTABILITY_CHANNEL: LocalNotificationChannel = {
-  id: 'accountability',
-  name: 'Seguimiento de compromisos',
+/**
+ * Un canal por nivel. No reutilizamos el id viejo `accountability`: si el
+ * sistema ya lo creó en DEFAULT, Android ignora un cambio de importancia.
+ */
+export const ACCOUNTABILITY_DELIVERY_CHANNELS: Record<
+  NotificationDelivery,
+  LocalNotificationChannel
+> = {
+  informative: { id: 'sui-informativo', name: 'Avisos de seguimiento' },
+  followUp: { id: 'sui-seguimiento', name: 'Seguimiento de compromisos' },
+  critical: { id: 'sui-critico', name: 'Decisiones pendientes' },
 };
 
 /** Prefijo de identificadores del dominio (plan §7.2). */
@@ -46,27 +54,68 @@ const rememberCommitments = (commitments: AccountabilityCommitment[]): void => {
   for (const commitment of commitments) commitmentById.set(commitment.id, commitment);
 };
 
-/** Copy resuelto con el locale actual; nunca interpola contenido sin límite. */
-const resolveCopy = (alert: PlannedAlert): { title: string; body: string } => {
+const DISCRETE_COPY: Record<
+  Exclude<PlannedAlert['stage'], 'review'>,
+  { titleKey: string; bodyKey: string }
+> = {
+  prepare: {
+    titleKey: 'accountability.lockScreen.prepare.title',
+    bodyKey: 'accountability.lockScreen.prepare.body',
+  },
+  due: {
+    titleKey: 'accountability.lockScreen.due.title',
+    bodyKey: 'accountability.lockScreen.due.body',
+  },
+  check_in: {
+    titleKey: 'accountability.lockScreen.checkIn.title',
+    bodyKey: 'accountability.lockScreen.checkIn.body',
+  },
+  overdue: {
+    titleKey: 'accountability.lockScreen.overdue.title',
+    bodyKey: 'accountability.lockScreen.overdue.body',
+  },
+};
+
+/**
+ * Copy resuelto con el locale actual. En pantalla bloqueada discreta no entra
+ * la acción: el título de la meta puede quedar a la vista de otra persona.
+ */
+const resolveCopy = (
+  alert: PlannedAlert,
+  profile: AccountabilityProfile,
+): { title: string; body: string } => {
   const preference = useSettingsStore.getState().language;
   const locale = resolveLocale(preference);
+  const text = (key: string, values?: Record<string, string | number>) =>
+    translate(locale, key as Parameters<typeof translate>[1], values);
   if (alert.kind === 'digest') {
     return {
-      title: translate(locale, alert.titleKey as Parameters<typeof translate>[1]),
-      body: translate(locale, alert.bodyKey as Parameters<typeof translate>[1], alert.summary),
+      title: text(alert.titleKey),
+      body: text(alert.bodyKey, alert.summary),
     };
+  }
+  if (profile.lockScreenDetail !== 'full') {
+    // El digest ya salió arriba. `review` no es un aviso de compromiso.
+    if (alert.stage === 'review') {
+      return { title: text(alert.titleKey), body: text(alert.bodyKey) };
+    }
+    const discrete = DISCRETE_COPY[alert.stage];
+    return { title: text(discrete.titleKey), body: text(discrete.bodyKey) };
   }
   const action = commitmentById.get(alert.commitmentId)?.nextAction ?? '';
   const values = { action: action.slice(0, 120) };
-  const message = translate(locale, alert.messageKey as Parameters<typeof translate>[1], values);
+  const message = text(alert.messageKey, values);
   return {
-    title: translate(locale, alert.titleKey as Parameters<typeof translate>[1]),
-    body: translate(locale, alert.bodyKey as Parameters<typeof translate>[1], { message }),
+    title: text(alert.titleKey),
+    body: text(alert.bodyKey, { message }),
   };
 };
 
-const materializeAlert = async (alert: PlannedAlert): Promise<void> => {
-  const { title, body } = resolveCopy(alert);
+const materializeAlert = async (
+  alert: PlannedAlert,
+  profile: AccountabilityProfile,
+): Promise<void> => {
+  const { title, body } = resolveCopy(alert, profile);
   await scheduleLocalNotification({
     identifier: alert.identifier,
     title,
@@ -81,7 +130,8 @@ const materializeAlert = async (alert: PlannedAlert): Promise<void> => {
             stage: alert.stage,
           },
     trigger: { kind: 'date', date: alert.fireAt },
-    channel: ACCOUNTABILITY_CHANNEL,
+    channel: ACCOUNTABILITY_DELIVERY_CHANNELS[alert.delivery],
+    delivery: alert.delivery,
   });
 };
 
@@ -137,7 +187,7 @@ export const scheduleAccountabilityNotifications = async (input: {
     for (const alert of plan.alerts) {
       if (!isCurrent()) break;
       try {
-        await materializeAlert(alert);
+        await materializeAlert(alert, input.profile);
         if (!isCurrent()) {
           await cancelScheduledNotification(alert.identifier);
           break;
