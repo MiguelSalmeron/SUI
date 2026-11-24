@@ -1,3 +1,4 @@
+import { StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
 jest.mock('@/shared/theme/theme', () => ({
@@ -13,16 +14,18 @@ jest.mock('@/shared/theme/theme', () => ({
       surfaceContainerHighest: '#ddd',
       outlineVariant: '#ccc',
       flame: '#f60',
+      onFlame: '#111',
     },
     type: { bodyLg: {}, labelXs: {} },
   }),
 }));
-jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
+jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: jest.fn(() => null) }));
 jest.mock('@/shared/i18n/i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
 
 import { ChatInput } from '../ChatInput';
+import { Ionicons } from '@/shared/ui/Ionicons';
 
 describe('ChatInput', () => {
   it('respeta valor controlado y no vacía: el vaciado vive en la pantalla tras la crisis', async () => {
@@ -47,6 +50,29 @@ describe('ChatInput', () => {
     expect(onChangeText).not.toHaveBeenCalledWith('');
     expect(onStop).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['', false, '#ddd', '#333'],
+    ['Idea', false, '#f60', '#111'],
+    ['', true, '#00f', '#fff'],
+  ] as const)(
+    'botón %s, streaming %s conserva tokens de acción',
+    async (text, busy, backgroundColor, color) => {
+      const screen = await render(
+        <ChatInput
+          busy={busy}
+          text={text}
+          onChangeText={jest.fn()}
+          onSend={jest.fn()}
+          onStop={jest.fn()}
+        />,
+      );
+      const button = screen.getByRole('button', { name: busy ? 'chat.stop' : 'chat.send' });
+      expect(StyleSheet.flatten(button.props.style).backgroundColor).toBe(backgroundColor);
+      expect(jest.mocked(Ionicons).mock.calls.at(-1)![0].color).toBe(color);
+      expect(screen.getByPlaceholderText('chat.inputPlaceholder').props.maxLength).toBe(1000);
+    },
+  );
 
   it('prefill no autoenvía', async () => {
     const onSend = jest.fn();
@@ -90,17 +116,20 @@ describe('ChatInput', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('muestra el contador sobre 1000', async () => {
+  it.each([899, 900, 949, 950])('contador %s respeta visibilidad y color', async (length) => {
     const screen = await render(
       <ChatInput
         busy={false}
-        text="hola"
+        text={'a'.repeat(length)}
         onChangeText={() => undefined}
         onSend={() => undefined}
         onStop={() => undefined}
       />,
     );
 
-    expect(screen.getByText('4/1000')).toBeTruthy();
+    const counter = screen.queryByText(`${length}/1000`);
+    if (length < 900) expect(counter).toBeNull();
+    else
+      expect(StyleSheet.flatten(counter!.props.style).color).toBe(length >= 950 ? '#f60' : '#333');
   });
 });

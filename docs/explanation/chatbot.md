@@ -79,13 +79,13 @@ Los contactos deben revisarse por país y por especialistas responsables del pro
 
 Límites actuales:
 
-| Control | Valor |
-|---|---:|
-| Mensajes máximos | 12 |
-| Caracteres por mensaje | 2000 |
-| Tokens máximos de salida | 600 |
-| Timeout upstream | 90 segundos |
-| Requests por UID | 30 por 60 minutos |
+| Control                  |             Valor |
+| ------------------------ | ----------------: |
+| Mensajes máximos         |                12 |
+| Caracteres por mensaje   |              2000 |
+| Tokens máximos de salida |               600 |
+| Timeout upstream         |       90 segundos |
+| Requests por UID         | 30 por 60 minutos |
 
 Rate limit es fail-open ante fallos transitorios de Firestore. Antes de escala
 masiva requiere monitorización de abuso y evaluación de fail-closed selectivo.
@@ -101,3 +101,71 @@ El cliente conoce únicamente la URL del proxy mediante `EXPO_PUBLIC_CHAT_PROXY_
 - [Desplegar proxy](../how-to/deploy-chat-proxy.md)
 - [Privacidad y crisis](privacy-and-crisis.md)
 - [Referencia de API y almacenamiento](../reference/api-and-theme.md)
+
+## De una idea a una meta
+
+El flujo `goal_proposal_v1` conecta Chat con metas e hitos existentes. Se activa
+con `EXPO_PUBLIC_CHAT_PLAN_PROPOSALS_ENABLED=true`; permanece apagado por defecto.
+Publicá primero el backend compatible y verificá el flujo antes de activar el
+cliente. Esta implementación no incluye despliegue.
+
+Los ejemplos **Convertir idea en pasos** y **Dividir una meta** preparan texto en
+el input: la persona lo completa y envía. El acompañamiento emocional y el filtro
+de crisis siguen disponibles. Cuando se pide planificar y el objetivo está claro,
+Sui propone entre tres y cinco hitos de hasta veinte minutos; no exige pregunta
+final. La fecha se propone únicamente si la persona la expresó.
+
+La tarjeta dice **Propuesta · sin guardar**. **Revisar propuesta** abre una revisión
+con título, texto, minutos por hito (enteros entre 1 y 180), selección y controles
+para subir/bajar pasos. Se necesita al menos un paso. Cancelar conserva edición y
+orden dentro del historial local de 48 horas.
+
+El destino inicial es **Meta nueva** y exige una fecha válida desde hoy. Al elegir
+**Añadir a meta existente**, la persona selecciona una meta activa; la IA no elige
+por ella. Se conservan fecha, importancia, espejo y pasos anteriores. La nueva meta
+usa importancia baja, `mirrorToGoogle=false` e incluye hoy y vencimiento en sus
+días de impacto.
+
+Los únicos controles que modifican productividad son **Crear meta con N pasos** y
+**Añadir N pasos**. La confirmación se conserva en disco antes de aplicar la
+operación. Un fallo mantiene esa confirmación para reintentar el mismo guardado;
+la revisión queda bloqueada para evitar cambiar el destino de una operación de
+resultado incierto. Un rechazo previo a escribir por destino inexistente permite
+corregir la elección; nunca se congela una confirmación con destino vacío. No hay reintento automático.
+
+`applyChatPlan`, API pública de productividad, devuelve IDs reales después de
+escribir el sobre local. El lote comparte la cola de escrituras locales de guardado y sincronización;
+las esperas de red quedan fuera de esa cola. Una respuesta de sync preserva
+ediciones, incorporaciones y bajas locales hechas durante la solicitud.
+IDs derivados de la operación permiten reconocer doble toque y reintento tras
+reinicio. Un error de disco revierte las incorporaciones en memoria, conserva el
+borrador y muestra error. Una meta eliminada o completada se rechaza. Se verifica
+el dueño antes y después de la escritura; cambiar de cuenta invalida propuestas
+pendientes, incluso al volver a la cuenta anterior.
+
+El éxito indica **Guardado en este dispositivo**, título y cantidad. Estado de
+nube se muestra aparte. **Ver meta** abre la meta expandida. **Enfocar primer paso**
+usa los IDs devueltos y su duración contextual sin cambiar la preferencia habitual.
+La persona inicia el temporizador. Una sesión activa o pausada ofrece volver a
+ella; no se reemplaza. La pausa conserva su tiempo después de reiniciar.
+
+### Contrato de streaming
+
+El cliente anuncia `capabilities: ["goal_proposal_v1"]` y fecha local de referencia.
+Sin esa capacidad se conserva el protocolo anterior. El modelo añade al final un
+bloque entre `<sui_goal_proposal>` y `</sui_goal_proposal>`, con `title`, `milestones`
+(`id`, `title`, `estimatedMinutes`) y `deadline` opcional. Cliente y servidor usan
+el parser de `@sui/contracts`; títulos tienen límite de 240 caracteres.
+
+El proxy retiene delimitador y JSON aunque lleguen divididos entre chunks. Mantiene
+texto por eventos `data: {"content":"..."}` y emite un evento SSE `proposal`
+validado antes de `[DONE]`. El JSON nunca se pinta como conversación. Sólo se
+acepta la propuesta con finalización normal del proveedor. JSON inválido, límites,
+truncamiento o fallo de transporte descartan la propuesta y conservan el texto
+recibido para reintento explícito. El cliente retiene el evento hasta `[DONE]`, así
+cancelar tampoco deja una propuesta accionable. No se registra contenido de Chat
+ni propuestas en logs.
+
+`Milestone.estimatedMinutes?` viaja en sync. Datos anteriores siguen válidos;
+normalización descarta duraciones inválidas y su ausencia conserva duración
+habitual. Inicio utiliza la duración del primer hito pendiente cuando existe.

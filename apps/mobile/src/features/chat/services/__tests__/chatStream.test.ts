@@ -74,6 +74,7 @@ interface ActiveInstance {
 const REAL_ENV = process.env.EXPO_PUBLIC_CHAT_PROXY_URL;
 
 const makeHandlers = () => ({
+  onProposal: jest.fn(),
   onChunk: jest.fn((_delta: string) => undefined),
   onDone: jest.fn(() => undefined),
   onError: jest.fn((_message: string) => undefined),
@@ -272,5 +273,79 @@ describe('chatStream', () => {
     message({ data: '[DONE]' });
     message({ data: '[DONE]' });
     expect(handlers.onDone).toHaveBeenCalledTimes(1);
+  });
+  it('solicita capacidad nueva y retiene propuesta hasta DONE', async () => {
+    const chatStream = loadChatStream('http://test-proxy');
+    const handlers = makeHandlers();
+    await chatStream.streamChat(PAYLOAD, handlers, true);
+    const es = getActive();
+    expect(
+      JSON.parse((es as unknown as { opts: { body: string } }).opts.body).capabilities,
+    ).toEqual(['goal_proposal_v1']);
+    const proposal = {
+      title: 'Demo',
+      milestones: [1, 2, 3].map((id) => ({
+        id: `p${id}`,
+        title: `Paso ${id}`,
+        estimatedMinutes: 10,
+      })),
+    };
+    es._listeners.proposal({ data: JSON.stringify(proposal) });
+    expect(handlers.onProposal).not.toHaveBeenCalled();
+    es._listeners.message({ data: '[DONE]' });
+    expect(handlers.onProposal).toHaveBeenCalledWith(proposal);
+    expect(handlers.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['cancel', 'error', 'close'])(
+    'descarta propuesta recibida ante %s sin DONE',
+    async (reason) => {
+      const chatStream = loadChatStream('http://test-proxy');
+      const handlers = makeHandlers();
+      const controller = await chatStream.streamChat(PAYLOAD, handlers, true);
+      const es = getActive();
+      const proposal = {
+        title: 'Demo',
+        milestones: [1, 2, 3].map((id) => ({
+          id: `p${id}`,
+          title: `Paso ${id}`,
+          estimatedMinutes: 10,
+        })),
+      };
+      const message = es._listeners.message;
+      es._listeners.proposal({ data: JSON.stringify(proposal) });
+      if (reason === 'cancel') controller.cancel();
+      else es._listeners[reason]({ message: 'fallo' });
+      message({ data: '[DONE]' });
+      expect(handlers.onProposal).not.toHaveBeenCalled();
+      expect(handlers.onDone).not.toHaveBeenCalled();
+      expect(es.closed).toBe(true);
+    },
+  );
+
+  it('valida propuesta del servidor antes de exponerla', async () => {
+    const chatStream = loadChatStream('http://test-proxy');
+    const handlers = makeHandlers();
+    await chatStream.streamChat(PAYLOAD, handlers, true);
+    getActive()._listeners.proposal({ data: '{"title":"incompleta"}' });
+    expect(handlers.onError).toHaveBeenCalled();
+    expect(handlers.onProposal).not.toHaveBeenCalled();
+  });
+  it('cambio de cuenta durante token no abre conexión de dueño anterior', async () => {
+    let resolveToken!: (token: string) => void;
+    mockedAuth.currentUser = {
+      getIdToken: () =>
+        new Promise((resolve) => {
+          resolveToken = resolve;
+        }),
+    };
+    const chatStream = loadChatStream('http://test-proxy');
+    const handlers = makeHandlers();
+    const pending = chatStream.streamChat(PAYLOAD, handlers, true);
+    mockedAuth.currentUser = null;
+    resolveToken('token-anterior');
+    await pending;
+    expect(getConstructCount()).toBe(0);
+    expect(handlers.onError).toHaveBeenCalled();
   });
 });

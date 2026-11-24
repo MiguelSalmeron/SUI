@@ -102,3 +102,12 @@ describe('chatPrompt', () => {
     expect(payload[1].content).not.toContain('Escribe un resumen');
   });
 });
+
+it('planificación no impone pregunta final ni abandona protección ante crisis', () => {
+  const profile = buildEmotionalProfile({ locale: 'es' });
+  const prompt = buildSystemPrompt(profile, true);
+  expect(prompt).toContain('Preguntá solamente si falta un objetivo comprensible');
+  expect(prompt).toContain('ante crisis priorizá seguridad');
+  expect(prompt).not.toContain('Cerrá con una pregunta abierta breve');
+  expect(prompt).toContain('Nunca afirmés que guardaste');
+});

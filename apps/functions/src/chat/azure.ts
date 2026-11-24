@@ -7,7 +7,10 @@ import {
 } from './config';
 import type { ChatMessage } from './validation';
 
-export async function openAzureStream(messages: ChatMessage[]): Promise<Response> {
+export async function openAzureStream(
+  messages: ChatMessage[],
+  proposals = false,
+): Promise<Response> {
   return fetch(AZURE_URL, {
     method: 'POST',
     headers: {
@@ -18,7 +21,7 @@ export async function openAzureStream(messages: ChatMessage[]): Promise<Response
       model: AZURE_MODEL.value(),
       messages,
       stream: true,
-      max_completion_tokens: MAX_OUTPUT_TOKENS,
+      max_completion_tokens: proposals ? 1800 : MAX_OUTPUT_TOKENS,
       reasoning_effort: 'low',
     }),
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

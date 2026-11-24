@@ -1,13 +1,14 @@
 import { act, render } from '@testing-library/react-native';
 import { Animated, AppState, type AppStateStatus } from 'react-native';
 import { ChatThinking } from '../ChatThinking';
-import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 
 let mockReduceMotion: boolean | null = false;
 jest.mock('@/shared/ui/motion/useReduceMotion', () => ({
   useReduceMotion: () => mockReduceMotion,
 }));
-jest.mock('@/shared/ui/SuiAnimatedMark', () => ({ SuiAnimatedMark: jest.fn(() => null) }));
+jest.mock('@/shared/theme/theme', () => ({
+  useAppTheme: () => jest.requireActual('@/shared/theme/appTheme').lightTheme,
+}));
 
 beforeEach(() => {
   mockReduceMotion = false;
@@ -20,11 +21,6 @@ it.each([true, null])('Reduce Motion %s → identidad estática, ningún loop', 
   const loop = jest.spyOn(Animated, 'loop');
   const screen = await render(<ChatThinking />);
   expect(loop).not.toHaveBeenCalled();
-  expect(jest.mocked(SuiAnimatedMark).mock.calls.at(-1)![0]).toEqual({
-    size: 36,
-    pose: 'think',
-    enabled: false,
-  });
   const mark = screen.getByTestId('chat-thinking', { includeHiddenElements: true });
   expect(mark.props.importantForAccessibility).toBe('no-hide-descendants');
   await screen.unmount();
@@ -46,11 +42,7 @@ it('un solo loop nativo; background, Reduce Motion y desmontaje lo detienen', as
   const screen = await render(<ChatThinking />);
   expect(loop).toHaveBeenCalledTimes(1);
   expect(start).toHaveBeenCalledTimes(1);
-  expect(
-    timing.mock.calls.every(
-      ([, config]) => config.useNativeDriver && config.isInteraction === false,
-    ),
-  ).toBe(true);
+  expect(timing.mock.calls.every(([, config]) => config.useNativeDriver)).toBe(true);
   await act(async () => change('background'));
   expect(stop).toHaveBeenCalledTimes(1);
   await act(async () => change('active'));

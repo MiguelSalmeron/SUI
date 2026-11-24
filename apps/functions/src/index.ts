@@ -1,3 +1,5 @@
+import { CHAT_PLAN_CAPABILITY } from '@sui/contracts';
+import { proposalInstructions } from './chat/proposal';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { authenticateBearer } from './chat/auth';
@@ -131,9 +133,20 @@ export const chatProxy = onRequest(
 
     logger.info('messages ok', { count: messages.length, model: AZURE_MODEL.value() });
 
+    const proposals =
+      Array.isArray(request.body?.capabilities) &&
+      request.body.capabilities.includes(CHAT_PLAN_CAPABILITY);
     let upstream: Response;
     try {
-      upstream = await openAzureStream(messages);
+      upstream = await openAzureStream(
+        proposals
+          ? [
+              { role: 'system', content: proposalInstructions(request.body?.localDate) },
+              ...messages,
+            ]
+          : messages,
+        proposals,
+      );
     } catch (error) {
       const timeout = isUpstreamTimeout(error);
       logger.error('Failed to reach Azure OpenAI', {
@@ -166,7 +179,7 @@ export const chatProxy = onRequest(
     response.set('X-Accel-Buffering', 'no');
     response.flushHeaders();
 
-    await relayAzureSse(upstream, response);
+    await relayAzureSse(upstream, response, proposals);
   },
 );
 

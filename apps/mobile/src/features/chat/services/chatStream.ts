@@ -1,3 +1,5 @@
+import { CHAT_PLAN_CAPABILITY, parseChatPlan, type ChatPlanProposal } from '@sui/contracts';
+import { localDateKey } from '@/shared/domain/productivity/pure';
 /**
  * Cliente de streaming (SSE) hacia la Cloud Function `chatProxy`.
  *
@@ -16,6 +18,7 @@ import { PromptMessage } from '../types/chat';
 const PROXY_URL = process.env.EXPO_PUBLIC_CHAT_PROXY_URL;
 
 export interface StreamHandlers {
+  onProposal?: (proposal: ChatPlanProposal) => void;
   onChunk: (delta: string) => void;
   onDone: () => void;
   onError: (message: string) => void;
@@ -32,6 +35,7 @@ export interface StreamController {
 export const streamChat = async (
   payload: PromptMessage[],
   handlers: StreamHandlers,
+  proposals = false,
 ): Promise<StreamController> => {
   if (!PROXY_URL) {
     handlers.onError('Falta configurar EXPO_PUBLIC_CHAT_PROXY_URL (URL del proxy de chat).');
@@ -46,24 +50,29 @@ export const streamChat = async (
     if (!user) throw new Error('no-auth');
     idToken = await user.getIdToken();
     appCheckToken = await getAppCheckToken();
+    if (auth.currentUser !== user) throw new Error('owner-changed');
   } catch {
     handlers.onError('Sesión no válida. Reinicia la app e inténtalo de nuevo.');
     return { cancel: () => undefined };
   }
 
-  const es = new EventSource(PROXY_URL, {
+  const es = new EventSource<'proposal'>(PROXY_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
       ...(appCheckToken ? { 'X-Firebase-AppCheck': appCheckToken } : {}),
     },
-    body: JSON.stringify({ messages: payload }),
+    body: JSON.stringify({
+      messages: payload,
+      ...(proposals ? { capabilities: [CHAT_PLAN_CAPABILITY], localDate: localDateKey() } : {}),
+    }),
     // Una sola conexión: sin reconexión automática.
     pollingInterval: 0,
-    timeout: 30000,
+    timeout: proposals ? 95000 : 30000,
   });
 
+  let pendingProposal: ChatPlanProposal | null = null;
   let finished = false;
   const finish = (fn: () => void) => {
     if (finished) return;
@@ -75,10 +84,13 @@ export const streamChat = async (
 
   es.addEventListener('message', (event) => {
     const data = event.data;
-    if (!data) return;
+    if (!data || finished) return;
 
     if (data.trim() === '[DONE]') {
-      finish(handlers.onDone);
+      finish(() => {
+        if (pendingProposal) handlers.onProposal?.(pendingProposal);
+        handlers.onDone();
+      });
       return;
     }
 
@@ -94,6 +106,20 @@ export const streamChat = async (
     } catch {
       // Línea parcial o comentario keep-alive: ignorar.
     }
+  });
+
+  es.addEventListener('proposal', (event) => {
+    if (finished || !proposals || !event.data) return;
+    try {
+      pendingProposal = parseChatPlan(JSON.parse(event.data));
+      if (!pendingProposal) finish(() => handlers.onError('Se interrumpió la propuesta.'));
+    } catch {
+      finish(() => handlers.onError('Se interrumpió la propuesta.'));
+    }
+  });
+
+  es.addEventListener('close', () => {
+    if (!finished) finish(() => handlers.onError('Se interrumpió la respuesta.'));
   });
 
   es.addEventListener('error', (event) => {

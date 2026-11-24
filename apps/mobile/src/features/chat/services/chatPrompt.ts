@@ -61,16 +61,20 @@ const timeLine = (p: EmotionalProfile): string => {
  * Fijate que ES/EN comparten las mismas reglas: antes EN ignoraba la ficha y
  * el modelo respondía genérico según el idioma.
  */
-export const buildSystemPrompt = (p: EmotionalProfile): string => {
+export const buildSystemPrompt = (p: EmotionalProfile, proposals = false): string => {
   const facts: string[] = [];
   if (p.name) facts.push(p.locale === 'en' ? `Name: ${p.name}` : `Nombre: ${p.name}`);
   if (p.goals.length)
     facts.push(
-      p.locale === 'en' ? `Active goals: ${p.goals.join(', ')}` : `Metas activas: ${p.goals.join(', ')}`,
+      p.locale === 'en'
+        ? `Active goals: ${p.goals.join(', ')}`
+        : `Metas activas: ${p.goals.join(', ')}`,
     );
   if (p.habits.length)
     facts.push(
-      p.locale === 'en' ? `Active habits: ${p.habits.join(', ')}` : `Hábitos activos: ${p.habits.join(', ')}`,
+      p.locale === 'en'
+        ? `Active habits: ${p.habits.join(', ')}`
+        : `Hábitos activos: ${p.habits.join(', ')}`,
     );
   if (p.streak && p.streak > 1)
     facts.push(
@@ -84,6 +88,15 @@ export const buildSystemPrompt = (p: EmotionalProfile): string => {
       ? `\n\nVoluntary context:\n- ${facts.join('\n- ')}`
       : `\n\nContexto voluntario:\n- ${facts.join('\n- ')}`
     : '';
+
+  if (proposals) {
+    return (
+      (p.locale === 'en'
+        ? 'You are Sui, a calm preventive wellbeing companion. Use brief, human sentences in English. Keep emotional support available without imposing productivity. Never diagnose or give medication advice; prioritize safety and emergency support in a crisis. When the person asks to turn an idea or goal into steps, use the goal proposal capability. Ask only if a comprehensible objective is missing. Do not repeat plan details in prose or require a closing question. Never claim to have saved or changed data. '
+        : 'Sos Sui, un compañero preventivo de bienestar. Usá frases breves, humanas, en español. Acompañá sin imponer productividad. No des diagnósticos ni medicación; ante crisis priorizá seguridad y ayuda de emergencia. Cuando pidan convertir una idea o meta en pasos, usá la capacidad de propuestas. Preguntá solamente si falta un objetivo comprensible. No repitás los detalles del plan en el texto ni cerrés siempre con pregunta. Nunca afirmés que guardaste o cambiaste datos. ') +
+      ficha
+    );
+  }
 
   if (p.locale === 'en') {
     return (
@@ -123,10 +136,11 @@ export const buildSystemPrompt = (p: EmotionalProfile): string => {
 export const buildPayload = (
   profile: EmotionalProfile,
   history: ChatMessage[],
+  proposals = false,
 ): PromptMessage[] => {
   const system: PromptMessage = {
     role: 'system',
-    content: buildSystemPrompt(profile),
+    content: buildSystemPrompt(profile, proposals),
   };
 
   const recent = history

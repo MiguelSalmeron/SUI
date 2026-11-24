@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { SuiAvatar } from '@/shared/ui/SuiMark';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { ChatMessage as ChatMessageType } from '../types/chat';
@@ -32,7 +31,7 @@ export const ChatMessage = React.memo(function ChatMessage({
   const theme = useAppTheme();
   const { colors } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
   const isUser = message.role === 'user';
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,17 +43,6 @@ export const ChatMessage = React.memo(function ChatMessage({
     },
     [],
   );
-
-  const timeLabel = useMemo(() => {
-    try {
-      return new Date(message.createdAt).toLocaleTimeString(locale === 'es' ? 'es' : 'en', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch {
-      return '';
-    }
-  }, [locale, message.createdAt]);
 
   const active = isActive ?? !!message.streaming;
   const showWaiting = active && message.content.length === 0;
@@ -86,7 +74,6 @@ export const ChatMessage = React.memo(function ChatMessage({
       <View style={styles.userRow}>
         <View style={styles.userBubble} testID="chat-user-surface">
           <Text style={styles.userText}>{message.content}</Text>
-          {timeLabel ? <Text style={styles.userTime}>{timeLabel}</Text> : null}
         </View>
       </View>
     );
@@ -94,23 +81,14 @@ export const ChatMessage = React.memo(function ChatMessage({
 
   return (
     <View style={styles.botRow}>
-      <View style={styles.botHeader}>
-        {showWaiting ? (
-          <ChatThinking />
-        ) : (
-          <View style={styles.identity}>
-            <SuiAvatar size={36} />
-          </View>
-        )}
-        <Text style={styles.botAuthor}>{t('chat.assistantName')}</Text>
-        {timeLabel ? <Text style={styles.botTime}>{timeLabel}</Text> : null}
-      </View>
-
       <View style={styles.botContent} testID="chat-assistant-content">
         {showWaiting ? (
-          <Text accessibilityLiveRegion="polite" style={styles.botText}>
-            {waitingText ?? t('chat.activity.waiting')}
-          </Text>
+          <View style={styles.waitingRow}>
+            <ChatThinking />
+            <Text accessibilityLiveRegion="polite" style={styles.botText}>
+              {waitingText ?? t('chat.activity.waiting')}
+            </Text>
+          </View>
         ) : (
           <View style={styles.contentRow}>
             <Text style={styles.botText}>{message.content}</Text>
@@ -181,33 +159,12 @@ const createStyles = ({ colors, type }: AppTheme) =>
       ...type.bodyLg,
       color: colors.onSurface,
     },
-    userTime: {
-      ...type.labelXs,
-      color: colors.onSurface,
-      opacity: 0.7,
-      textAlign: 'right',
-      marginTop: SPACING.xs,
-    },
     botRow: {
       width: '100%',
       alignItems: 'flex-start',
       marginBottom: SPACING.lg,
     },
-    identity: { width: 36, height: 36, justifyContent: 'center' },
-    botHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: SPACING.xs,
-      marginBottom: SPACING.xs,
-    },
-    botAuthor: {
-      ...type.labelMd,
-      color: colors.secondary,
-    },
-    botTime: {
-      ...type.labelXs,
-      color: colors.onSurfaceVariant,
-    },
+    waitingRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
     botContent: { width: '100%' },
     botText: {
       flexShrink: 1,

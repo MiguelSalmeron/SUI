@@ -13,6 +13,7 @@ import { PressableCard } from './PressableCard';
 
 export type ConfirmModalProps = {
   visible: boolean;
+  animationType?: 'none' | 'fade' | 'slide';
   title: string;
   message: string;
   confirmLabel: string;
@@ -27,6 +28,7 @@ export type ConfirmModalProps = {
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   visible,
+  animationType = 'fade',
   title,
   message,
   confirmLabel,
@@ -47,7 +49,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={animationType}
       onRequestClose={busy ? undefined : onCancel}
       statusBarTranslucent
     >

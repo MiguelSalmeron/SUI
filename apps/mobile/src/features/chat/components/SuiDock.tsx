@@ -11,9 +11,10 @@ type Props = {
   speakSignal: number;
   label: TranslationKey | null;
   animated?: boolean;
+  showAvatar?: boolean;
 };
 
-const POSES: Record<PresenceState, PresencePose> = {
+export const POSES: Record<PresenceState, PresencePose> = {
   resting: 'idle',
   listening: 'listen',
   thinking: 'think',
@@ -28,18 +29,21 @@ export const SuiDock = React.memo(function SuiDock({
   speakSignal,
   label,
   animated = true,
+  showAvatar = true,
 }: Props) {
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { t } = useI18n();
   return (
     <View style={styles.row} accessible={false} testID="sui-dock">
-      <SuiAnimatedMark
-        size={36}
-        pose={POSES[presence]}
-        speakSignal={speakSignal}
-        {...(!animated ? { enabled: false } : {})}
-      />
+      {showAvatar && (
+        <SuiAnimatedMark
+          size={36}
+          pose={POSES[presence]}
+          speakSignal={speakSignal}
+          {...(!animated ? { enabled: false } : {})}
+        />
+      )}
       <View style={styles.text} accessible={false}>
         <Text style={styles.name} numberOfLines={1}>
           {t('chat.assistantName')}

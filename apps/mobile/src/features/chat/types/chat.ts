@@ -1,3 +1,9 @@
+import type { ChatPlanProposal } from '@sui/contracts';
+import type {
+  ApplyChatPlanInput,
+  ChatPlanDestination,
+  ChatPlanResult,
+} from '@/shared/domain/productivity/public';
 /**
  * Tipos y constantes del módulo de Chatbot IA (asistencia emocional).
  *
@@ -7,7 +13,20 @@
 
 export type ChatRole = 'system' | 'user' | 'assistant';
 
+export interface ChatPlanDraft {
+  edited?: { title: string; milestones: { id: string; title: string; minutes: string }[] };
+  proposal: ChatPlanProposal;
+  operationId: string;
+  owner: string | null;
+  selectedIds: string[];
+  destination: ChatPlanDestination;
+  confirmed?: ApplyChatPlanInput;
+  saved?: ChatPlanResult;
+  invalidated?: boolean;
+}
+
 export interface ChatMessage {
+  plan?: ChatPlanDraft;
   id: string;
   role: ChatRole;
   content: string;

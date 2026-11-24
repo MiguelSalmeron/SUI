@@ -3,6 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 jest.mock('@/shared/theme/theme', () => ({
   SPACING: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
   useAppTheme: () => ({
+    ...jest.requireActual('@/shared/theme/appTheme').lightTheme,
     colors: {
       primaryContainer: '#def',
       onPrimaryContainer: '#012',
@@ -111,7 +112,7 @@ describe('ChatMessage', () => {
 
     expect(screen.getByText('Voy ')).toBeTruthy();
     expect(screen.getByTestId('streaming-cursor', { includeHiddenElements: true })).toBeTruthy();
-    expect(jest.mocked(SuiAvatar).mock.calls.at(-1)?.[0]).toEqual({ size: 36 });
+    expect(SuiAvatar).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: 'chat.stop' }));
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();

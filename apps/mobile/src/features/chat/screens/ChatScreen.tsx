@@ -1,5 +1,9 @@
+import { ChatPlanCard } from '../components/ChatPlanCard';
+import { hasActivePomodoroSession, usePomodoroStore } from '@/features/pomodoro/public';
+import type { ChatPlanResult } from '@/shared/domain/productivity/public';
 import {
   useCallback,
+  useId,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -13,12 +17,15 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform,
   TextInput,
   ScrollView,
+  useWindowDimensions,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import {
@@ -29,7 +36,12 @@ import {
   useAppTheme,
 } from '@/shared/theme/theme';
 import { ChatMessage } from '../components/ChatMessage';
-import { SuiDock } from '../components/SuiDock';
+import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
+import { SuiMist } from '@/shared/ui/SuiMist';
+import { Ionicons } from '@/shared/ui/Ionicons';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { useSuiPresence } from '../hooks/useSuiPresence';
+import { SuiDock, POSES } from '../components/SuiDock';
 import { activityForProfile, deriveChatPhase } from '../model/chatActivity';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { ChatInput } from '../components/ChatInput';
@@ -40,11 +52,11 @@ import { CrisisConfig, DEFAULT_CRISIS_CONFIG, fetchCrisisConfig } from '../servi
 import { detectCrisis } from '../services/crisisDetection';
 import { streamChat, StreamController } from '../services/chatStream';
 import type { ChatMessage as ChatMessageType, PromptMessage } from '../types/chat';
-import { useProductivityStore } from '@/shared/domain/productivity/public';
+import { localDateKey, useProductivityStore } from '@/shared/domain/productivity/public';
 import { useI18n } from '@/shared/i18n/i18n';
 import { AuthContext } from '@/features/auth/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
-import type { RootStackParamList } from '@/shared/navigation/types';
+import type { RootStackParamList, RootStackNavigationProp } from '@/shared/navigation/types';
 import { CHAT_DRAFT_KEY } from '../services/chatDraft';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 
@@ -59,8 +71,29 @@ const getTimeOfDay = (now = new Date()): 'morning' | 'afternoon' | 'evening' | '
   return 'night';
 };
 
+const validDate = (createdAt: number) =>
+  createdAt > 0 && Number.isFinite(new Date(createdAt).getTime());
+const dateKey = (createdAt: number) =>
+  validDate(createdAt) ? localDateKey(new Date(createdAt)) : null;
+
+export const dayLabelForMessage = (
+  createdAt: number,
+  now: Date,
+  t: ReturnType<typeof useI18n>['t'],
+  formatDate: ReturnType<typeof useI18n>['formatDate'],
+) => {
+  if (!validDate(createdAt)) return null;
+  const date = new Date(createdAt);
+  if (localDateKey(date) === localDateKey(now)) return t('chat.day.today');
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (localDateKey(date) === localDateKey(yesterday)) return t('chat.day.yesterday');
+  return formatDate(date, { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
 interface Props {
   navigation: {
+    navigate?: RootStackNavigationProp['navigate'];
     goBack: () => void;
     setOptions: (options: Record<string, unknown>) => void;
     addListener?: (
@@ -73,6 +106,9 @@ interface Props {
 
 export const ChatScreen = ({ navigation, route }: Props) => {
   const theme = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const glowId = useId().replace(/:/g, '');
   const styles = useMemo(() => createStyles(theme), [theme]);
   const messages = useChatStore((s) => s.messages);
   const streamingId = useChatStore((s) => s.streamingId);
@@ -89,12 +125,13 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const habits = useProductivityStore((state) => state.habits);
   const streak = useProductivityStore((state) => state.streak);
   const localLoaded = useProductivityStore((state) => state.localLoaded);
-  const { locale, t } = useI18n();
+  const { locale, t, formatDate } = useI18n();
   const { user } = useContext(AuthContext);
 
   const [crisisConfig, setCrisisConfig] = useState<CrisisConfig>(DEFAULT_CRISIS_CONFIG);
   const [overlayVisible, setOverlayVisible] = useState(false);
   const [draft, setDraft] = useState('');
+  const [resumeVisible, setResumeVisible] = useState(false);
   const [clearVisible, setClearVisible] = useState(false);
   const [activity, setActivity] = useState<{ assistantId: string; label: TranslationKey } | null>(
     null,
@@ -105,6 +142,12 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const inputRef = useRef<TextInput>(null);
   const scrollFrame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
   const followEnd = useRef(true);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
+  const setFollowing = useCallback((following: boolean) => {
+    if (followEnd.current === following) return;
+    followEnd.current = following;
+    setAwayFromEnd(!following);
+  }, []);
   const userScrolling = useRef(false);
   const activeMessage = messages.find((message) => message.id === streamingId);
   const lastAssistantId = useMemo(() => {
@@ -121,18 +164,135 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const waitingText = t(
     activity?.assistantId === streamingId ? activity.label : 'chat.activity.waiting',
   );
+  const {
+    presence,
+    speakSignal,
+    label: basePresenceLabel,
+  } = useSuiPresence({
+    streamingMessage: activeMessage,
+    lastAssistant: messages.find((message) => message.id === lastAssistantId),
+    waitingPhase:
+      phase !== 'thinking'
+        ? null
+        : activity?.assistantId === streamingId &&
+            (activity.label === 'chat.activity.goals' || activity.label === 'chat.activity.habits')
+          ? 'remembering'
+          : 'thinking',
+    overlayVisible,
+    draft,
+  });
+  const presenceLabel =
+    presence === 'reading' && activity?.assistantId === streamingId
+      ? activity.label
+      : basePresenceLabel;
+  const showAvatar = messages.length > 0;
   const headerTitle = useCallback(
-    () => <SuiDock presence="resting" speakSignal={0} label={null} animated={false} />,
-    [],
+    () => (
+      <SuiDock
+        presence={presence}
+        speakSignal={speakSignal}
+        label={presenceLabel}
+        showAvatar={showAvatar}
+      />
+    ),
+    [presence, speakSignal, presenceLabel, showAvatar],
   );
   const suggestions = useMemo(
     () => [
-      { label: t('chat.quick.plan'), prompt: t('chat.quick.planPrompt') },
+      ...(PRODUCT_CONFIG.chatPlanProposalsEnabled
+        ? [
+            { label: t('chat.plan.idea'), prompt: t('chat.plan.ideaPrompt') },
+            { label: t('chat.plan.split'), prompt: t('chat.plan.splitPrompt') },
+          ]
+        : [{ label: t('chat.quick.plan'), prompt: t('chat.quick.planPrompt') }]),
       { label: t('chat.quick.now'), prompt: t('chat.quick.nowPrompt') },
       { label: t('chat.quick.goals'), prompt: t('chat.quick.goalsPrompt') },
       { label: t('chat.quick.habit'), prompt: t('chat.quick.habitPrompt') },
     ],
     [t],
+  );
+  const emptySuggestions = [
+    ...(PRODUCT_CONFIG.chatPlanProposalsEnabled
+      ? [
+          {
+            label: t('chat.plan.idea'),
+            prompt: t('chat.plan.ideaPrompt'),
+            description: t('chat.quick.ideaDesc'),
+            icon: 'bulb-outline' as const,
+          },
+          {
+            label: t('chat.plan.split'),
+            prompt: t('chat.plan.splitPrompt'),
+            description: t('chat.quick.splitDesc'),
+            icon: 'git-branch-outline' as const,
+          },
+          {
+            label: t('chat.quick.now'),
+            prompt: t('chat.quick.nowPrompt'),
+            description: t('chat.quick.nowDesc'),
+            icon: 'flash-outline' as const,
+          },
+        ]
+      : [
+          {
+            label: t('chat.quick.plan'),
+            prompt: t('chat.quick.planPrompt'),
+            description: t('chat.quick.planDesc'),
+            icon: 'compass-outline' as const,
+          },
+          {
+            label: t('chat.quick.now'),
+            prompt: t('chat.quick.nowPrompt'),
+            description: t('chat.quick.nowDesc'),
+            icon: 'flash-outline' as const,
+          },
+          {
+            label: t('chat.quick.goals'),
+            prompt: t('chat.quick.goalsPrompt'),
+            description: t('chat.quick.goalsDesc'),
+            icon: 'flag-outline' as const,
+          },
+        ]),
+    {
+      label: t('chat.quick.habit'),
+      prompt: t('chat.quick.habitPrompt'),
+      description: t('chat.quick.habitDesc'),
+      icon: 'repeat' as const,
+    },
+  ];
+  const owner = user?.uid ?? null;
+  const previousOwner = useRef(owner);
+  useEffect(() => {
+    useChatStore.getState().bindOwner?.(owner);
+    if (previousOwner.current !== owner) {
+      const id = requestRef.current;
+      requestRef.current = null;
+      controllerRef.current?.cancel();
+      controllerRef.current = null;
+      if (id) useChatStore.getState().markError(id);
+    }
+    previousOwner.current = owner;
+  }, [owner]);
+
+  const focusPlan = useCallback(
+    (result: ChatPlanResult) => {
+      const state = usePomodoroStore.getState();
+      if (hasActivePomodoroSession(state)) {
+        setResumeVisible(true);
+        return;
+      }
+      navigation.navigate?.('Pomodoro', {
+        target: { kind: 'milestone', goalId: result.goalId, milestoneId: result.milestoneIds[0] },
+        sessionMinutes: result.firstStepMinutes,
+      });
+    },
+    [navigation],
+  );
+  const viewGoal = useCallback(
+    (goalId: string) => {
+      navigation.navigate?.('Home', { screen: 'Goals', params: { viewId: goalId } });
+    },
+    [navigation],
   );
   const clearWaiting = useCallback(() => setActivity(null), []);
 
@@ -144,8 +304,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     controllerRef.current = null;
     clearWaiting();
     clear();
+    setFollowing(true);
     setClearVisible(false);
-  }, [clear, clearWaiting]);
+  }, [clear, clearWaiting, setFollowing]);
 
   // Header nativo: el botón de retorno lo provee el Stack (flecha nativa).
   useLayoutEffect(() => {
@@ -159,11 +320,11 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           accessibilityRole="button"
           accessibilityLabel={t('chat.clearTitle')}
         >
-          <Text style={styles.headerBtnText}>{t('chat.clear')}</Text>
+          <Ionicons name="trash-outline" size={20} color={theme.colors.onSurfaceVariant} />
         </TouchableOpacity>
       ),
     });
-  }, [navigation, headerTitle, confirmClear, styles, t]);
+  }, [navigation, headerTitle, confirmClear, styles, t, theme.colors.onSurfaceVariant]);
 
   // Carga del diccionario de crisis + limpieza de historial + borrador.
   useEffect(() => {
@@ -241,28 +402,35 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     (payload: PromptMessage[], assistantId: string) => {
       const isCurrent = () =>
         requestRef.current === assistantId && useChatStore.getState().streamingId === assistantId;
-      streamChat(payload, {
-        onChunk: (delta) => {
-          if (!delta || !isCurrent()) return;
-          clearWaiting();
-          appendChunk(assistantId, delta);
-          scrollToEnd();
+      streamChat(
+        payload,
+        {
+          onProposal: (proposal) => {
+            if (isCurrent()) useChatStore.getState().setProposal(assistantId, proposal, owner);
+          },
+          onChunk: (delta) => {
+            if (!delta || !isCurrent()) return;
+            clearWaiting();
+            appendChunk(assistantId, delta);
+            scrollToEnd();
+          },
+          onDone: () => {
+            if (!isCurrent()) return;
+            requestRef.current = null;
+            controllerRef.current = null;
+            clearWaiting();
+            finalizeAssistant(assistantId);
+          },
+          onError: () => {
+            if (!isCurrent()) return;
+            requestRef.current = null;
+            controllerRef.current = null;
+            clearWaiting();
+            markError(assistantId);
+          },
         },
-        onDone: () => {
-          if (!isCurrent()) return;
-          requestRef.current = null;
-          controllerRef.current = null;
-          clearWaiting();
-          finalizeAssistant(assistantId);
-        },
-        onError: () => {
-          if (!isCurrent()) return;
-          requestRef.current = null;
-          controllerRef.current = null;
-          clearWaiting();
-          markError(assistantId);
-        },
-      })
+        PRODUCT_CONFIG.chatPlanProposalsEnabled,
+      )
         .then((controller) => {
           if (!isCurrent()) {
             controller.cancel();
@@ -278,7 +446,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           markError(assistantId);
         });
     },
-    [appendChunk, clearWaiting, finalizeAssistant, markError, scrollToEnd],
+    [appendChunk, clearWaiting, finalizeAssistant, markError, scrollToEnd, owner],
   );
 
   // La ficha se arma al enviar: títulos frescos + momento del día, sin pedir
@@ -312,13 +480,17 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         setActivity({ assistantId, label: 'chat.activity.next' });
       }
       const profileCard = buildProfileCard();
-      const payload = buildPayload(profileCard, useChatStore.getState().messages);
+      const payload = buildPayload(
+        profileCard,
+        useChatStore.getState().messages,
+        PRODUCT_CONFIG.chatPlanProposalsEnabled,
+      );
       setActivity({ assistantId, label: activityForProfile(profileCard) });
-      followEnd.current = true;
+      setFollowing(true);
       scrollToEnd();
       openStream(payload, assistantId);
     },
-    [startAssistantMessage, suggestions, buildProfileCard, scrollToEnd, openStream],
+    [startAssistantMessage, suggestions, buildProfileCard, scrollToEnd, openStream, setFollowing],
   );
 
   const handleSend = useCallback(
@@ -377,21 +549,78 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: ChatMessageType }) => (
-      <ChatMessage
-        message={item}
-        waitingText={item.id === streamingId && phase === 'thinking' ? waitingText : null}
-        isActive={item.id === streamingId}
-        isLastAssistant={item.role === 'assistant' && item.id === lastAssistantId}
-        onRetry={handleRetry}
-        onStop={handleStop}
-      />
+    ({ item, index }: { item: ChatMessageType; index: number }) => (
+      <>
+        {validDate(item.createdAt) &&
+          (index === 0 || dateKey(messages[index - 1]?.createdAt) !== dateKey(item.createdAt)) && (
+            <Text testID="chat-day-separator" style={styles.daySeparator}>
+              {dayLabelForMessage(item.createdAt, new Date(), t, formatDate)}
+            </Text>
+          )}
+        <ChatMessage
+          message={item}
+          waitingText={item.id === streamingId && phase === 'thinking' ? waitingText : null}
+          isActive={item.id === streamingId}
+          isLastAssistant={item.role === 'assistant' && item.id === lastAssistantId}
+          onRetry={handleRetry}
+          onStop={handleStop}
+        />
+        {item.plan && !item.streaming && (
+          <ChatPlanCard
+            message={{ ...item, plan: item.plan }}
+            owner={owner}
+            onFocus={focusPlan}
+            onViewGoal={viewGoal}
+          />
+        )}
+      </>
     ),
-    [lastAssistantId, handleRetry, handleStop, streamingId, phase, waitingText],
+    [
+      messages,
+      styles,
+      t,
+      formatDate,
+      lastAssistantId,
+      handleRetry,
+      handleStop,
+      streamingId,
+      phase,
+      waitingText,
+      owner,
+      focusPlan,
+      viewGoal,
+    ],
   );
 
+  const updateFollowing = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentSize, layoutMeasurement, contentOffset } = event.nativeEvent;
+    setFollowing(contentSize.height - layoutMeasurement.height - contentOffset.y <= 32);
+  };
+  const jumpToEnd = () => {
+    setFollowing(true);
+    scrollToEnd();
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View
+      style={[
+        styles.safeArea,
+        { paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
+      <ConfirmModal
+        visible={resumeVisible}
+        animationType="none"
+        title={t('chat.plan.resumeTitle')}
+        message={t('chat.plan.resumeBody')}
+        confirmLabel={t('chat.plan.resume')}
+        cancelLabel={t('common.cancel')}
+        onConfirm={() => {
+          setResumeVisible(false);
+          navigation.navigate?.('Pomodoro');
+        }}
+        onCancel={() => setResumeVisible(false)}
+      />
       <ConfirmModal
         visible={clearVisible}
         title={t('chat.clearTitle')}
@@ -410,83 +639,125 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       >
         {messages.length === 0 ? (
           <ScrollView contentContainerStyle={styles.empty} keyboardShouldPersistTaps="handled">
-            <Text style={styles.emptyTitle}>{t('chat.hello')}</Text>
-            <Text style={styles.emptyText}>{t('chat.empty')}</Text>
+            <View style={styles.heroShell}>
+              <SuiMist />
+              <View style={styles.heroCard}>
+                <Svg
+                  pointerEvents="none"
+                  accessible={false}
+                  style={StyleSheet.absoluteFill}
+                  width="100%"
+                  height="100%"
+                >
+                  <Defs>
+                    <RadialGradient id={`${glowId}-flame`} cx="100%" cy="0%" rx="60%" ry="50%">
+                      <Stop offset="0" stopColor={theme.colors.flame} stopOpacity={0.22} />
+                      <Stop offset="0.55" stopColor={theme.colors.flame} stopOpacity={0.08} />
+                      <Stop offset="1" stopColor={theme.colors.flame} stopOpacity={0} />
+                    </RadialGradient>
+                  </Defs>
+                  <Rect width="100%" height="100%" fill={`url(#${glowId}-flame)`} />
+                </Svg>
+                <SuiAnimatedMark size={56} pose={POSES[presence]} speakSignal={speakSignal} />
+                <Text style={styles.emptyTitle}>{t('chat.hello')}</Text>
+                <Text style={styles.emptyText}>{t('chat.empty')}</Text>
+              </View>
+            </View>
             <View style={styles.suggestions}>
-              {suggestions.map((suggestion) => (
+              {emptySuggestions.map((suggestion) => (
                 <TouchableOpacity
                   key={suggestion.label}
-                  style={styles.suggestion}
+                  testID="chat-empty-suggestion"
+                  accessibilityLabel={`${suggestion.label}. ${suggestion.description}`}
+                  style={[styles.emptySuggestion, width <= 340 && styles.compactSuggestion]}
                   onPress={() => {
                     handleDraftChange(suggestion.prompt);
                     requestAnimationFrame(() => inputRef.current?.focus());
                   }}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.suggestionText}>{suggestion.label}</Text>
+                  <View style={styles.suggestionIcon}>
+                    <Ionicons name={suggestion.icon} size={18} color={theme.colors.primary} />
+                  </View>
+                  <Text style={styles.cardTitle}>{suggestion.label}</Text>
+                  <Text style={styles.cardDescription}>{suggestion.description}</Text>
                 </TouchableOpacity>
               ))}
             </View>
             <Text style={styles.emptyNote}>{t('chat.localTtl')}</Text>
           </ScrollView>
         ) : (
-          <FlatList
-            testID="chat-messages"
-            ref={listRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            renderItem={renderItem}
-            contentContainerStyle={styles.listContent}
-            onContentSizeChange={scrollToEnd}
-            keyboardShouldPersistTaps="handled"
-            onScrollBeginDrag={() => {
-              userScrolling.current = true;
-              followEnd.current = false;
-            }}
-            onScrollEndDrag={() => {
-              userScrolling.current = false;
-            }}
-            onMomentumScrollBegin={() => {
-              userScrolling.current = true;
-            }}
-            onMomentumScrollEnd={() => {
-              userScrolling.current = false;
-            }}
-            onScroll={({ nativeEvent }) => {
-              if (!userScrolling.current) return;
-              const distance =
-                nativeEvent.contentSize.height -
-                nativeEvent.layoutMeasurement.height -
-                nativeEvent.contentOffset.y;
-              followEnd.current = distance <= SPACING.xl;
-            }}
-            scrollEventThrottle={16}
-          />
+          <View style={styles.thread}>
+            <FlatList
+              testID="chat-messages"
+              ref={listRef}
+              data={messages}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              contentContainerStyle={styles.listContent}
+              onContentSizeChange={scrollToEnd}
+              keyboardShouldPersistTaps="handled"
+              onScrollBeginDrag={(event) => {
+                userScrolling.current = true;
+                updateFollowing(event);
+              }}
+              onScrollEndDrag={() => {
+                userScrolling.current = false;
+              }}
+              onMomentumScrollBegin={() => {
+                userScrolling.current = true;
+              }}
+              onMomentumScrollEnd={() => {
+                userScrolling.current = false;
+              }}
+              onScroll={({ nativeEvent }) => {
+                if (!userScrolling.current) return;
+                updateFollowing({ nativeEvent } as NativeSyntheticEvent<NativeScrollEvent>);
+              }}
+              scrollEventThrottle={16}
+            />
+            {messages.length > 0 && awayFromEnd && (
+              <TouchableOpacity
+                testID="chat-jump-to-end"
+                style={styles.jumpToEnd}
+                onPress={jumpToEnd}
+                accessibilityRole="button"
+                accessibilityLabel={t('chat.jumpToEnd')}
+              >
+                <Ionicons name="arrow-down" size={16} color={theme.colors.primary} />
+                <Text style={styles.jumpLabel}>{t('chat.jumpToEnd')}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         )}
 
-        {messages.length > 0 && phase === 'idle' && !busy && (
-          <ScrollView
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            showsHorizontalScrollIndicator={false}
-            style={styles.quickRow}
-            contentContainerStyle={styles.quickContent}
-          >
-            {suggestions.map((suggestion) => (
-              <TouchableOpacity
-                key={suggestion.label}
-                style={styles.suggestion}
-                accessibilityRole="button"
-                onPress={() => {
-                  handleDraftChange(suggestion.prompt);
-                  requestAnimationFrame(() => inputRef.current?.focus());
-                }}
-              >
-                <Text style={styles.suggestionText}>{suggestion.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
+        {messages.length > 0 &&
+          phase === 'idle' &&
+          !busy &&
+          !requestRef.current &&
+          draft.trim().length === 0 && (
+            <ScrollView
+              horizontal
+              keyboardShouldPersistTaps="handled"
+              showsHorizontalScrollIndicator={false}
+              style={styles.quickRow}
+              contentContainerStyle={styles.quickContent}
+            >
+              {suggestions.map((suggestion) => (
+                <TouchableOpacity
+                  key={suggestion.label}
+                  style={styles.suggestion}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    handleDraftChange(suggestion.prompt);
+                    requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                >
+                  <Text style={styles.suggestionText}>{suggestion.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
         <ChatInput
           busy={busy}
           text={draft}
@@ -502,11 +773,11 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         config={crisisConfig}
         onClose={() => setOverlayVisible(false)}
       />
-    </SafeAreaView>
+    </View>
   );
 };
 
-const createStyles = ({ colors, type }: AppTheme) =>
+const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     safeArea: {
       flex: 1,
@@ -515,14 +786,64 @@ const createStyles = ({ colors, type }: AppTheme) =>
     flex: {
       flex: 1,
     },
-    headerBtn: {
-      paddingVertical: SPACING.xs,
-      paddingHorizontal: SPACING.xs,
+    headerBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    daySeparator: {
+      ...type.labelXs,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      marginTop: SPACING.xs,
+      marginBottom: SPACING.md,
     },
-    headerBtnText: {
-      ...type.labelLg,
-      color: colors.primary,
+    thread: { flex: 1 },
+    jumpToEnd: {
+      position: 'absolute',
+      bottom: SPACING.sm,
+      alignSelf: 'center',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.xs,
+      minHeight: 44,
+      paddingHorizontal: SPACING.md,
+      backgroundColor: colors.surface,
+      borderRadius: radius.full,
+      ...elevation.floating,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
+      borderColor: colors.outlineVariant,
     },
+    jumpLabel: { ...type.labelMd, color: colors.primary },
+    heroShell: { position: 'relative', width: '100%', marginBottom: SPACING.lg },
+    heroCard: {
+      alignItems: 'center',
+      gap: SPACING.sm,
+      backgroundColor: colors.heroSurface,
+      borderRadius: radius.xl,
+      ...elevation.soft,
+      padding: SPACING.lg,
+      overflow: 'hidden',
+    },
+    emptySuggestion: {
+      width: '48%',
+      flexGrow: 1,
+      minHeight: 92,
+      gap: SPACING.xs,
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      ...elevation.soft,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
+      borderColor: colors.outlineVariant,
+      padding: SPACING.md,
+    },
+    compactSuggestion: { width: '100%' },
+    suggestionIcon: {
+      width: 32,
+      height: 32,
+      borderRadius: radius.full,
+      backgroundColor: colors.primaryContainer,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    cardTitle: { ...type.labelLg, color: colors.onSurface },
+    cardDescription: { ...type.bodySm, color: colors.onSurfaceVariant },
     listContent: {
       width: '100%',
       maxWidth: SCREEN_MAX_CONTENT_WIDTH,
@@ -534,16 +855,20 @@ const createStyles = ({ colors, type }: AppTheme) =>
       flexGrow: 1,
       justifyContent: 'center',
       alignItems: 'center',
-      padding: SPACING.xl,
+      padding: SPACING.lg,
+      width: '100%',
+      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      alignSelf: 'center',
     },
     emptyTitle: {
-      ...type.headlineMd,
-      color: colors.onSurface,
+      ...type.brandDisplaySm,
+      color: colors.onHeroSurface,
+      textAlign: 'center',
       marginBottom: SPACING.sm,
     },
     emptyText: {
-      ...type.bodyLg,
-      color: colors.onSurfaceVariant,
+      ...type.bodyMd,
+      color: colors.onHeroSurfaceVariant,
       textAlign: 'center',
       marginBottom: SPACING.md,
     },

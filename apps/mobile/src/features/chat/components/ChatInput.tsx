@@ -6,6 +6,8 @@ import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { MAX_INPUT_CHARS } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 
+export const COUNTER_VISIBLE_AT = 900;
+
 interface Props {
   /** true mientras el asistente responde: el mismo botón pasa a detener. */
   busy: boolean;
@@ -68,7 +70,11 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
           onSubmitEditing={submit}
         />
         <TouchableOpacity
-          style={[styles.sendButton, sendDisabled && styles.sendButtonDisabled]}
+          style={[
+            styles.sendButton,
+            isStopping && styles.stopButton,
+            sendDisabled && styles.sendButtonDisabled,
+          ]}
           onPress={submit}
           disabled={sendDisabled}
           activeOpacity={0.85}
@@ -79,16 +85,24 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
           <Ionicons
             name={isStopping ? 'stop' : 'arrow-up'}
             size={22}
-            color={sendDisabled ? colors.onSurfaceVariant : colors.onPrimary}
+            color={
+              sendDisabled
+                ? colors.onSurfaceVariant
+                : isStopping
+                  ? colors.onPrimary
+                  : colors.onFlame
+            }
           />
         </TouchableOpacity>
       </View>
-      <Text
-        style={[styles.counter, nearLimit && styles.counterNearLimit]}
-        accessibilityLabel={`${text.length}/1000`}
-      >
-        {text.length}/1000
-      </Text>
+      {text.length >= COUNTER_VISIBLE_AT && (
+        <Text
+          style={[styles.counter, nearLimit && styles.counterNearLimit]}
+          accessibilityLabel={`${text.length}/1000`}
+        >
+          {text.length}/1000
+        </Text>
+      )}
     </View>
   );
 };
@@ -124,10 +138,11 @@ const createStyles = ({ colors, type }: AppTheme) =>
       width: 44,
       height: 44,
       borderRadius: 22,
-      backgroundColor: colors.primary,
+      backgroundColor: colors.flame,
       alignItems: 'center',
       justifyContent: 'center',
     },
+    stopButton: { backgroundColor: colors.primary },
     sendButtonDisabled: {
       backgroundColor: colors.surfaceContainerHighest,
     },

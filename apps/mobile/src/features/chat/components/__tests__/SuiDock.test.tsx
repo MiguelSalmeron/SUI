@@ -48,6 +48,15 @@ describe('SuiDock', () => {
     );
   });
 
+  it('portada oculta avatar del dock', async () => {
+    jest.mocked(SuiAnimatedMark).mockClear();
+    const screen = await render(
+      <SuiDock presence="resting" speakSignal={0} label={null} showAvatar={false} />,
+    );
+    expect(SuiAnimatedMark).not.toHaveBeenCalled();
+    expect(screen.getByText('chat.assistantName')).toBeTruthy();
+  });
+
   it('React.memo ignora render padre sin cambio real', async () => {
     const screen = await render(<SuiDock presence="speaking" speakSignal={2} label={null} />);
     const calls = jest.mocked(SuiAnimatedMark).mock.calls.length;
