@@ -3,6 +3,7 @@ import { auth } from '@/shared/infrastructure/firebase/firebase';
 import { useIntroStore } from '@/shared/account/useIntroStore';
 import { applyUserPreferences } from '@/shared/preferences/useSettingsStore';
 import { loadLocalProductivity } from '../../persistence/productivityRepository';
+import { canSyncProductivity } from '../../sync/syncAccess';
 import { normalizeLoadedData, statePatch } from '../productivityMappers';
 import { productivityRuntime, waitForAuthReady } from '../productivityRuntime';
 import type { ProductivityState } from '../productivityState';
@@ -37,10 +38,17 @@ export const createHydrationSlice: StateCreator<ProductivityState, [], [], Hydra
       }
       const normalized = normalizeLoadedData(envelope.data);
       const intro = useIntroStore.getState();
-      const passwordProvider = user?.providerData.some((item) => item.providerId === 'password');
-      const canSync = Boolean(
-        intro.syncEnabled && user && !user.isAnonymous && (!passwordProvider || user.emailVerified),
-      );
+      const authenticated = Boolean(user && !user.isAnonymous);
+      // Una sesión restaurada puede traer `syncEnabled:false` de una versión
+      // anterior. Si la cuenta ya no es anónima, el modo correcto es registro
+      // y el sync no debe quedarse apagado para siempre.
+      if (authenticated && (intro.accountMode !== 'registered' || !intro.syncEnabled)) {
+        intro.registerAccount(true);
+      }
+      const canSync = canSyncProductivity(user, {
+        syncEnabled: authenticated || intro.syncEnabled,
+        accountMode: authenticated ? 'registered' : intro.accountMode,
+      });
       const needsBootstrap =
         envelope.pullState.needsBootstrap || envelope.pullState.syncEpoch === null;
 

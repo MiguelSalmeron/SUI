@@ -1,4 +1,4 @@
-import { isPlannedTime } from '@sui/contracts';
+import { isEstimatedMinutes, isPlannedTime } from '@sui/contracts';
 import { applyDailyReset, localDateKey, normalizeStreak } from '../model/homeStorage';
 import { computeTotalXp, makeSnapshot, upsertSnapshot } from '../model/gamification';
 import { getCurrentPreferences } from '@/shared/preferences/useSettingsStore';
@@ -34,6 +34,10 @@ export const normalizeLoadedData = (data: ProductivityData): ProductivityData =>
   const todayKey = localDateKey();
   const goals = data.goals.map((goal) => ({
     ...goal,
+    milestones: goal.milestones.map((step) => {
+      const { estimatedMinutes, ...rest } = step;
+      return isEstimatedMinutes(estimatedMinutes) ? { ...rest, estimatedMinutes } : rest;
+    }),
     mirrorToGoogle: goal.mirrorToGoogle ?? true,
   }));
   const habits = data.habits.map((habit) => ({
@@ -72,3 +76,52 @@ export const statePatch = (data: ProductivityData) => ({
   weeklyHistory: data.weeklyHistory,
   totalXp: data.totalXp,
 });
+
+const sameValue = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
+
+const mergeChangedEntities = <T>(
+  base: T[],
+  current: T[],
+  remote: T[],
+  id: (value: T) => string,
+): T[] => {
+  const before = new Map(base.map((item) => [id(item), item]));
+  const latest = new Map(current.map((item) => [id(item), item]));
+  const merged = new Map(remote.map((item) => [id(item), item]));
+  for (const key of before.keys()) if (!latest.has(key)) merged.delete(key);
+  for (const [key, item] of latest) if (!sameValue(before.get(key), item)) merged.set(key, item);
+  return [...merged.values()];
+};
+
+export const preserveConcurrentProductivity = (
+  base: ProductivityData,
+  current: ProductivityData,
+  remote: ProductivityData,
+): ProductivityData => {
+  const merged = {
+    ...remote,
+    goals: mergeChangedEntities(base.goals, current.goals, remote.goals, (item) => item.id),
+    habits: mergeChangedEntities(base.habits, current.habits, remote.habits, (item) => item.id),
+    weeklyHistory: mergeChangedEntities(
+      base.weeklyHistory,
+      current.weeklyHistory,
+      remote.weeklyHistory,
+      (item) => item.date,
+    ),
+  };
+  for (const key of ['lastResetDate', 'streakCount', 'lastCompletedDate', 'totalXp'] as const) {
+    if (!sameValue(base[key], current[key])) Object.assign(merged, { [key]: current[key] });
+  }
+  const preferenceValues = (value: ProductivityData['preferences']) =>
+    value && {
+      schemaVersion: value.schemaVersion,
+      theme: value.theme,
+      fontSize: value.fontSize,
+      language: value.language,
+      notificationsEnabled: value.notificationsEnabled,
+    };
+  if (!sameValue(preferenceValues(base.preferences), preferenceValues(current.preferences)))
+    merged.preferences = current.preferences;
+  return merged;
+};

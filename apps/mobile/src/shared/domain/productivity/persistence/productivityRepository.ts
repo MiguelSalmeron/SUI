@@ -31,17 +31,14 @@ export {
 
 export {
   clearLocalProductivity,
+  hasLocalProductivityData,
   loadLocalProductivity,
   migrateLocalGuestToUser,
   replaceLocalProductivity,
   writeLocalProductivity,
 } from './localStore';
 
-export {
-  applyPendingMutations,
-  isDefaultSummary,
-  persistLocalProductivity,
-} from './mutationQueue';
+export { applyPendingMutations, isDefaultSummary, persistLocalProductivity } from './mutationQueue';
 
 export {
   applyCloudChanges,

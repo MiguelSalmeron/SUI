@@ -1,3 +1,4 @@
+import { getEffectiveSchedule } from '@/shared/focus/effectiveSchedule';
 /**
  * Reconciliador de Accountability (Fase 2) — plan §7.5.
  *
@@ -127,6 +128,12 @@ export const cycleClockEvents = (
 export const reconcileAccountability = async (options?: {
   now?: Date;
   horizonDays?: number;
+  effectiveBlocks?: {
+    subjectType: 'goal' | 'habit';
+    subjectId: string;
+    localDate: string;
+    time: string;
+  }[];
   subjectExists?: (subjectType: 'goal' | 'habit', subjectId: string) => boolean;
 }): Promise<ReconcileResult> => {
   const now = options?.now ?? new Date();
@@ -140,6 +147,8 @@ export const reconcileAccountability = async (options?: {
   };
 
   const today = toLocalDateKey(now);
+  const effectiveSchedule = getEffectiveSchedule();
+  const effectiveBlocks = options?.effectiveBlocks ?? effectiveSchedule?.blocks;
 
   // --- 1. Perfil desactivado: cancelar la agenda del dominio y salir. ------
   if (!store.profile.enabled) {
@@ -165,7 +174,18 @@ export const reconcileAccountability = async (options?: {
   const reachable = new Map<string, { commitmentId: string; localDate: string; time: string }>();
   for (const commitment of commitments) {
     if (!commitment.enabled) continue;
-    for (const occurrence of nextOccurrences(commitment.schedule, now, horizonDays)) {
+    const overrides = effectiveBlocks?.filter(
+      (block) =>
+        block.subjectType === commitment.subjectType && block.subjectId === commitment.subjectId,
+    );
+    const managed = effectiveSchedule?.subjects.includes(
+      `${commitment.subjectType}:${commitment.subjectId}`,
+    );
+    const occurrences =
+      overrides?.length || managed
+        ? (overrides ?? [])
+        : nextOccurrences(commitment.schedule, now, horizonDays);
+    for (const occurrence of occurrences) {
       if (occurrence.localDate < today) continue;
       reachable.set(cycleIdFor(commitment.id, occurrence.localDate), {
         commitmentId: commitment.id,
@@ -180,6 +200,8 @@ export const reconcileAccountability = async (options?: {
         .cycles.some((cycle) => cycle.id === cycleIdFor(item.commitmentId, item.localDate)),
   );
   if (missing.length > 0) await store.ensureCycles(missing);
+  if (!isCurrent()) return emptyResult(true);
+  if (effectiveBlocks) await store.setCycleTimes([...reachable.values()]);
   if (!isCurrent()) return emptyResult(true);
   const cyclesCreated = missing.length;
 

@@ -72,6 +72,21 @@ const queueMutation = (
   });
 };
 
+export interface PersistLocalOptions {
+  /**
+   * Reencola aunque el fingerprint coincida. Se usa cuando la nube quedó
+   * vacía y hay que volver a subir un estado que localmente ya estaba
+   * marcado como sincronizado.
+   */
+  force?: boolean;
+  /**
+   * Descarta metadata y outbox del servidor para reconstruir las mutaciones
+   * desde cero. Sin esto, una mutación con `baseServerRevision` viejo se
+   * rechazaría como `missing` contra una nube vacía y borraría el dato local.
+   */
+  resetServerRevisions?: boolean;
+}
+
 const queueEntity = <T extends Goal | Habit | DailySnapshot>(
   type: ProductivityEntityType,
   id: string,
@@ -79,11 +94,12 @@ const queueEntity = <T extends Goal | Habit | DailySnapshot>(
   metadata: Record<string, SyncMetadata>,
   outbox: SyncMutation[],
   deviceId: string,
+  force = false,
 ): void => {
   const key = metadataKey(type, id);
   const previous = metadata[key];
   const fingerprint = fingerprintValue(value);
-  if (previous?.fingerprint === fingerprint && !previous.deletedAt) return;
+  if (!force && previous?.fingerprint === fingerprint && !previous.deletedAt) return;
   const meta = nextMetadata(previous, fingerprint, deviceId);
   metadata[key] = meta;
   queueMutation(type, id, 'upsert', value, meta, outbox);
@@ -131,13 +147,14 @@ const queueSummary = (
   previous: SyncMetadata | null,
   outbox: SyncMutation[],
   deviceId: string,
+  force = false,
 ): SyncMetadata | null => {
   const summary = productivitySummary(data);
   if (!previous && isDefaultSummary(summary)) {
     return null;
   }
   const fingerprint = fingerprintValue(summary);
-  if (previous?.fingerprint === fingerprint && !previous.deletedAt) return previous;
+  if (!force && previous?.fingerprint === fingerprint && !previous.deletedAt) return previous;
   const meta = nextMetadata(previous ?? undefined, fingerprint, deviceId);
   queueMutation('summary', SUMMARY_ID, 'upsert', summary, meta, outbox);
   return meta;
@@ -152,16 +169,20 @@ const queueSummary = (
 export const persistLocalProductivity = async (
   data: ProductivityData,
   uid?: string | null,
+  options: PersistLocalOptions = {},
 ): Promise<ProductivityEnvelopeV9> => {
   const current = await loadLocalProductivity(uid);
   const deviceId = await getDeviceId();
-  const metadata = { ...current.metadata };
-  const outbox = [...current.outbox];
-  for (const goal of data.goals) queueEntity('goal', goal.id, goal, metadata, outbox, deviceId);
+  const reset = options.resetServerRevisions === true;
+  const force = options.force === true || reset;
+  const metadata = reset ? {} : { ...current.metadata };
+  const outbox = reset ? [] : [...current.outbox];
+  for (const goal of data.goals)
+    queueEntity('goal', goal.id, goal, metadata, outbox, deviceId, force);
   for (const habit of data.habits)
-    queueEntity('habit', habit.id, habit, metadata, outbox, deviceId);
+    queueEntity('habit', habit.id, habit, metadata, outbox, deviceId, force);
   for (const snapshot of data.weeklyHistory)
-    queueEntity('snapshot', snapshot.date, snapshot, metadata, outbox, deviceId);
+    queueEntity('snapshot', snapshot.date, snapshot, metadata, outbox, deviceId, force);
   queueDeleted('goal', new Set(data.goals.map((item) => item.id)), metadata, outbox, deviceId);
   queueDeleted('habit', new Set(data.habits.map((item) => item.id)), metadata, outbox, deviceId);
   queueDeleted(
@@ -171,7 +192,13 @@ export const persistLocalProductivity = async (
     outbox,
     deviceId,
   );
-  const summaryMeta = queueSummary(data, current.summaryMeta, outbox, deviceId);
+  const summaryMeta = queueSummary(
+    data,
+    reset ? null : current.summaryMeta,
+    outbox,
+    deviceId,
+    force,
+  );
   const envelope = { ...current, data, metadata, summaryMeta, outbox };
   await writeLocalProductivity(envelope, uid);
   return envelope;

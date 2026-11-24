@@ -2,9 +2,14 @@ import {
   OVERDUE_REISSUE_GRACE_MINUTES,
   PREPARE_LEAD_MINUTES,
   DAILY_DIGEST_MINUTE,
+  MAX_SCHEDULED_ALERTS,
   planNotifications,
 } from '../model/notificationPlan';
-import { DEFAULT_PROFILE, MAX_COMMITMENTS } from '../model/accountabilityTypes';
+import {
+  DEFAULT_PROFILE,
+  MAX_COMMITMENTS,
+  MAX_NOTIFICATIONS_PER_DAY,
+} from '../model/accountabilityTypes';
 import type { AccountabilityProfile } from '../model/accountabilityTypes';
 
 const NOW = new Date(2026, 8, 8, 12, 0, 0); // martes 2026-09-08 12:00 local
@@ -326,5 +331,33 @@ describe('planNotifications', () => {
       perDay.set(key, (perDay.get(key) ?? 0) + 1);
     }
     expect([...perDay.values()].every((count) => count <= 6)).toBe(true);
+  });
+
+  it('un cap de perfil corrupto no inhabilita el filtro del día (guard NaN)', () => {
+    const plan = planNotifications(
+      baseInput({ profile: profile({ maxNotificationsPerDay: Number.NaN as never }) }),
+    );
+    expect(plan.alerts.length).toBeLessThanOrEqual(MAX_SCHEDULED_ALERTS);
+    const perDay = new Map<string, number>();
+    for (const alert of plan.alerts) {
+      const key = `${alert.fireAt.getFullYear()}-${alert.fireAt.getMonth()}-${alert.fireAt.getDate()}`;
+      perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    }
+    expect([...perDay.values()].every((count) => count <= MAX_NOTIFICATIONS_PER_DAY)).toBe(true);
+  });
+
+  it('techo absoluto: aun estirando el horizonte, nunca supera MAX_SCHEDULED_ALERTS', () => {
+    const commitments = Array.from({ length: 20 }, (_, index) =>
+      commitment({ id: `acc:goal:g${index}`, subjectId: `g${index}` }),
+    );
+    const plan = planNotifications(baseInput({ commitments, horizonDays: 21 }));
+    expect(plan.alerts.length).toBeLessThanOrEqual(MAX_SCHEDULED_ALERTS);
+    expect(plan.alerts.length).toBeLessThanOrEqual(64); // límite duro de iOS por implementación
+    // Las que quedan son las más cercanas al presente.
+    for (let index = 1; index < plan.alerts.length; index += 1) {
+      expect(plan.alerts[index - 1].fireAt.getTime()).toBeLessThanOrEqual(
+        plan.alerts[index].fireAt.getTime(),
+      );
+    }
   });
 });

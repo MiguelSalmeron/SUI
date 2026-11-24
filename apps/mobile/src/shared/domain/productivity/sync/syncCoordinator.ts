@@ -1,3 +1,4 @@
+import { runProductivityWrite } from '../persistence/writeQueue';
 import {
   EMPTY_PRODUCTIVITY_DATA,
   applyCloudChanges,
@@ -49,6 +50,7 @@ export interface ProductivitySyncResult extends CloudProductivity {
 }
 
 export interface SyncDependencies {
+  runLocal?: <T>(task: () => Promise<T>) => Promise<T>;
   persistLocal: typeof persistLocalProductivity;
   loadLocal: typeof loadLocalProductivity;
   writeLocal: typeof writeLocalProductivity;
@@ -58,6 +60,7 @@ export interface SyncDependencies {
 }
 
 const defaultDependencies: SyncDependencies = {
+  runLocal: runProductivityWrite,
   persistLocal: persistLocalProductivity,
   loadLocal: loadLocalProductivity,
   writeLocal: writeLocalProductivity,
@@ -65,6 +68,9 @@ const defaultDependencies: SyncDependencies = {
   getDeviceId,
   now: () => new Date().toISOString(),
 };
+
+const localTransaction = <T>(dependencies: SyncDependencies, task: () => Promise<T>): Promise<T> =>
+  dependencies.runLocal ? dependencies.runLocal(task) : task();
 
 interface PullResult {
   resetRequired: boolean;
@@ -152,28 +158,47 @@ const bootstrap = async (
     dependencies.requestSync,
   );
   const cloud = applyCloudChanges(EMPTY_PRODUCTIVITY_DATA, {}, pulled.changes, pulled.summary);
-  const latest = await dependencies.loadLocal(uid);
-  const outbox =
-    forceRebase || latest.pullState.needsRebase
-      ? rebasePendingMutations(latest.outbox, cloud.metadata, cloud.summaryMeta)
-      : latest.outbox;
-  const next: ProductivityEnvelopeV9 = {
-    schemaVersion: 9,
-    data: applyPendingMutations(cloud.data, outbox),
-    metadata: pendingMetadata(cloud.metadata, { ...latest, outbox }),
-    summaryMeta: outbox.some((item) => item.entityType === 'summary')
-      ? latest.summaryMeta
-      : cloud.summaryMeta,
-    outbox,
-    pullState: {
-      syncEpoch: pulled.syncEpoch,
-      cursors: pulled.cursors,
-      needsBootstrap: false,
-      needsRebase: false,
-    },
-    lastSyncedAt: latest.lastSyncedAt,
-  };
-  await dependencies.writeLocal(next, uid);
+  const next = await localTransaction(dependencies, async () => {
+    const latest = await dependencies.loadLocal(uid);
+    // Si la nube está vacía pero el disco tiene datos, el bootstrap no puede
+    // tratarlos como basura. Se reconstruye el outbox desde cero para volver a
+    // subir todo; si no, el pull vacío borraría las metas locales.
+    const preserveLocal =
+      !forceRebase &&
+      !hasMeaningfulProductivityData(cloud.data) &&
+      hasMeaningfulProductivityData(latest.data);
+    const source = preserveLocal
+      ? await dependencies.persistLocal(latest.data, uid, {
+          force: true,
+          resetServerRevisions: true,
+        })
+      : latest;
+    const outbox =
+      forceRebase || source.pullState.needsRebase
+        ? rebasePendingMutations(source.outbox, cloud.metadata, cloud.summaryMeta)
+        : source.outbox;
+    const next: ProductivityEnvelopeV9 = {
+      schemaVersion: 9,
+      data: preserveLocal ? source.data : applyPendingMutations(cloud.data, outbox),
+      metadata: preserveLocal
+        ? source.metadata
+        : pendingMetadata(cloud.metadata, { ...source, outbox }),
+      summaryMeta:
+        preserveLocal || outbox.some((item) => item.entityType === 'summary')
+          ? source.summaryMeta
+          : cloud.summaryMeta,
+      outbox,
+      pullState: {
+        syncEpoch: pulled.syncEpoch,
+        cursors: pulled.cursors,
+        needsBootstrap: false,
+        needsRebase: false,
+      },
+      lastSyncedAt: source.lastSyncedAt,
+    };
+    await dependencies.writeLocal(next, uid);
+    return next;
+  });
   return { envelope: next, pages: pulled.pages, compacted: pulled.compacted };
 };
 
@@ -267,37 +292,38 @@ const applyOutcomeAuthority = (
 
 export const synchronizeProductivity = async (
   uid: string,
-  data: ProductivityData,
+  data: ProductivityData | (() => ProductivityData),
   dependencies: SyncDependencies = defaultDependencies,
 ): Promise<ProductivitySyncResult> => {
-  const stored = await dependencies.loadLocal(uid);
-  const needsBootstrap = stored.pullState.needsBootstrap || stored.pullState.syncEpoch === null;
+  if (dependencies === defaultDependencies)
+    dependencies = {
+      ...dependencies,
+      requestSync: (request) => requestProductivitySync(request, uid ?? null),
+    };
+  const prepared = await localTransaction(dependencies, async () => {
+    const currentData = typeof data === 'function' ? data() : data;
+    const stored = await dependencies.loadLocal(uid);
+    const needsBootstrap = stored.pullState.needsBootstrap || stored.pullState.syncEpoch === null;
+    if (
+      needsBootstrap &&
+      !hasMeaningfulProductivityData(currentData) &&
+      !hasMeaningfulProductivityData(stored.data)
+    )
+      return stored;
+    return dependencies.persistLocal(currentData, uid);
+  });
   const deviceId = await dependencies.getDeviceId();
   let pages = 0;
   let compacted = 0;
   let epochResets = 0;
   let bootstrapped = false;
-  let initial: ProductivityEnvelopeV9;
-
-  if (
-    needsBootstrap &&
-    !hasMeaningfulProductivityData(data) &&
-    !hasMeaningfulProductivityData(stored.data)
-  ) {
+  let initial = prepared;
+  if (prepared.pullState.needsBootstrap || prepared.pullState.syncEpoch === null) {
     const result = await bootstrap(dependencies, deviceId, uid);
     initial = result.envelope;
     pages += result.pages;
     compacted += result.compacted;
     bootstrapped = true;
-  } else {
-    initial = await dependencies.persistLocal(data, uid);
-    if (initial.pullState.needsBootstrap || initial.pullState.syncEpoch === null) {
-      const result = await bootstrap(dependencies, deviceId, uid);
-      initial = result.envelope;
-      pages += result.pages;
-      compacted += result.compacted;
-      bootstrapped = true;
-    }
   }
 
   const snapshot = initial.outbox.slice(0, 50);
@@ -333,46 +359,49 @@ export const synchronizeProductivity = async (
   }
 
   const processed = new Set(pulled.outcomes.map((item) => item.mutationId));
-  const latest = await dependencies.loadLocal(uid);
-  const remaining = latest.outbox.filter((mutation) => !processed.has(mutation.mutationId));
-  const cloud = applyCloudChanges(latest.data, latest.metadata, pulled.changes, pulled.summary);
-  const authoritative = applyOutcomeAuthority(
-    cloud.data,
-    cloud.metadata,
-    cloud.summaryMeta,
-    pulled.outcomes,
-    snapshot,
-  );
-  const rebasedRemaining = rebasePendingMutations(
-    remaining,
-    authoritative.metadata,
-    authoritative.summaryMeta,
-  );
   const syncedAt = dependencies.now();
-  const next: ProductivityEnvelopeV9 = {
-    schemaVersion: 9,
-    data: applyPendingMutations(authoritative.data, rebasedRemaining),
-    metadata: pendingMetadata(authoritative.metadata, { ...latest, outbox: rebasedRemaining }),
-    summaryMeta: rebasedRemaining.some((item) => item.entityType === 'summary')
-      ? latest.summaryMeta
-      : authoritative.summaryMeta,
-    outbox: rebasedRemaining,
-    pullState: {
-      syncEpoch: pulled.syncEpoch,
-      cursors: pulled.cursors,
-      needsBootstrap: false,
-      needsRebase: false,
-    },
-    lastSyncedAt: syncedAt,
-  };
-  await dependencies.writeLocal(next, uid);
+  const next = await localTransaction(dependencies, async () => {
+    const latest = await dependencies.loadLocal(uid);
+    const remaining = latest.outbox.filter((mutation) => !processed.has(mutation.mutationId));
+    const cloud = applyCloudChanges(latest.data, latest.metadata, pulled.changes, pulled.summary);
+    const authoritative = applyOutcomeAuthority(
+      cloud.data,
+      cloud.metadata,
+      cloud.summaryMeta,
+      pulled.outcomes,
+      snapshot,
+    );
+    const rebasedRemaining = rebasePendingMutations(
+      remaining,
+      authoritative.metadata,
+      authoritative.summaryMeta,
+    );
+    const next: ProductivityEnvelopeV9 = {
+      schemaVersion: 9,
+      data: applyPendingMutations(authoritative.data, rebasedRemaining),
+      metadata: pendingMetadata(authoritative.metadata, { ...latest, outbox: rebasedRemaining }),
+      summaryMeta: rebasedRemaining.some((item) => item.entityType === 'summary')
+        ? latest.summaryMeta
+        : authoritative.summaryMeta,
+      outbox: rebasedRemaining,
+      pullState: {
+        syncEpoch: pulled.syncEpoch,
+        cursors: pulled.cursors,
+        needsBootstrap: false,
+        needsRebase: false,
+      },
+      lastSyncedAt: syncedAt,
+    };
+    await dependencies.writeLocal(next, uid);
+    return next;
+  });
   return {
     data: next.data,
     metadata: next.metadata,
     summaryMeta: next.summaryMeta,
     pullState: next.pullState,
     lastSyncedAt: syncedAt,
-    pending: rebasedRemaining.length,
+    pending: next.outbox.length,
     accepted: pulled.outcomes.filter((item) => item.status === 'applied').length,
     replayed: pulled.outcomes.filter((item) => item.status === 'replayed').length,
     rejected: pulled.outcomes.filter((item) => item.status === 'rejected').length,
@@ -385,9 +414,14 @@ export const synchronizeProductivity = async (
 };
 
 export const pullCloudProductivity = async (
-  _uid: string,
+  uid: string,
   dependencies: SyncDependencies = defaultDependencies,
 ): Promise<CloudProductivity> => {
+  if (dependencies === defaultDependencies)
+    dependencies = {
+      ...dependencies,
+      requestSync: (request) => requestProductivitySync(request, uid),
+    };
   const deviceId = await dependencies.getDeviceId();
   const pulled = await pullPages(
     deviceId,

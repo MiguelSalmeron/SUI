@@ -8,14 +8,21 @@ import { makeSnapshot, snapshotXp, upsertSnapshot } from '../../model/gamificati
 import {
   clearLocalProductivity,
   combineProductivity,
+  hasMeaningfulProductivityData,
   loadLocalProductivity,
   persistLocalProductivity,
   replaceLocalProductivity,
 } from '../../persistence/productivityRepository';
 import { pullCloudProductivity, synchronizeProductivity } from '../../sync/syncCoordinator';
+import { canSyncProductivity } from '../../sync/syncAccess';
 import type { ProductivityData } from '../../sync/syncTypes';
-import { normalizeLoadedData, statePatch, toProductivityData } from '../productivityMappers';
-import { productivityRuntime } from '../productivityRuntime';
+import {
+  normalizeLoadedData,
+  statePatch,
+  toProductivityData,
+  preserveConcurrentProductivity,
+} from '../productivityMappers';
+import { productivityRuntime, runProductivityWrite } from '../productivityRuntime';
 import type { ProductivityState } from '../productivityState';
 
 export type PersistenceActions = Pick<
@@ -30,76 +37,77 @@ export type PersistenceActions = Pick<
  * `productivityRuntime`: si algo llega mientras hay uno en vuelo, se encola en
  * vez de pisar la escritura en curso.
  */
-export const createPersistenceSlice: StateCreator<
-  ProductivityState,
-  [],
-  [],
-  PersistenceActions
-> = (set, get) => ({
-  saveState: async () => {
-    // Un guardado encolado tras clearState (logout/borrado) no debe escribir:
-    // con la sesión ya cerrada persistiría en la clave base sin uid.
-    if (!get().stateLoaded) return;
-    if (productivityRuntime.saveInFlight) {
-      productivityRuntime.saveQueued = true;
-      return;
-    }
-    productivityRuntime.saveInFlight = true;
-
-    try {
-      const { goals, habits, streak, lastCompletedDate, lastResetDate, weeklyHistory } = get();
-
-      const todaySnapshot = makeSnapshot(goals, habits);
-      const existingToday = weeklyHistory.find((s) => s.date === todaySnapshot.date);
-      const oldTodayXp = existingToday ? snapshotXp(existingToday) : 0;
-      const newTodayXp = snapshotXp(todaySnapshot);
-      const xpDelta = newTodayXp - oldTodayXp;
-      const currentXp = typeof get().totalXp === 'number' ? get().totalXp : 0;
-      const nextTotalXp = Math.max(0, currentXp + xpDelta);
-
-      const updatedHistory = upsertSnapshot(weeklyHistory, todaySnapshot);
-
-      if (updatedHistory !== weeklyHistory || nextTotalXp !== currentXp) {
-        set({ weeklyHistory: updatedHistory, totalXp: nextTotalXp });
+export const createPersistenceSlice: StateCreator<ProductivityState, [], [], PersistenceActions> = (
+  set,
+  get,
+) => ({
+  saveState: () => {
+    const owner = auth.currentUser?.uid ?? null;
+    return runProductivityWrite(async () => {
+      if ((auth.currentUser?.uid ?? null) !== owner) return;
+      // Un guardado encolado tras clearState (logout/borrado) no debe escribir:
+      // con la sesión ya cerrada persistiría en la clave base sin uid.
+      if (!get().stateLoaded) return;
+      if (productivityRuntime.saveInFlight) {
+        productivityRuntime.saveQueued = true;
+        return;
       }
+      productivityRuntime.saveInFlight = true;
 
-      const preferences = getCurrentPreferences();
-      const data: ProductivityData = {
-        goals,
-        habits,
-        lastResetDate: lastResetDate ?? localDateKey(),
-        streakCount: streak,
-        lastCompletedDate,
-        weeklyHistory: updatedHistory,
-        totalXp: nextTotalXp,
-        preferences,
-      };
-      const currentUid = auth.currentUser?.uid;
-      const envelope = await persistLocalProductivity(data, currentUid);
-      const syncEnabled = useIntroStore.getState().syncEnabled;
-      set({
-        syncStatus: syncEnabled && envelope.outbox.length ? 'pending' : 'local',
-      });
-      if (syncEnabled) void get().syncNow();
-    } catch {
-      set({ syncStatus: 'error' });
-    } finally {
-      productivityRuntime.saveInFlight = false;
-      if (productivityRuntime.saveQueued) {
-        productivityRuntime.saveQueued = false;
-        void get().saveState();
+      try {
+        const { goals, habits, streak, lastCompletedDate, lastResetDate, weeklyHistory } = get();
+
+        const todaySnapshot = makeSnapshot(goals, habits);
+        const existingToday = weeklyHistory.find((s) => s.date === todaySnapshot.date);
+        const oldTodayXp = existingToday ? snapshotXp(existingToday) : 0;
+        const newTodayXp = snapshotXp(todaySnapshot);
+        const xpDelta = newTodayXp - oldTodayXp;
+        const currentXp = typeof get().totalXp === 'number' ? get().totalXp : 0;
+        const nextTotalXp = Math.max(0, currentXp + xpDelta);
+
+        const updatedHistory = upsertSnapshot(weeklyHistory, todaySnapshot);
+
+        if (updatedHistory !== weeklyHistory || nextTotalXp !== currentXp) {
+          set({ weeklyHistory: updatedHistory, totalXp: nextTotalXp });
+        }
+
+        const preferences = getCurrentPreferences();
+        const data: ProductivityData = {
+          goals,
+          habits,
+          lastResetDate: lastResetDate ?? localDateKey(),
+          streakCount: streak,
+          lastCompletedDate,
+          weeklyHistory: updatedHistory,
+          totalXp: nextTotalXp,
+          preferences,
+        };
+        const currentUid = auth.currentUser?.uid;
+        const envelope = await persistLocalProductivity(data, currentUid);
+        if ((auth.currentUser?.uid ?? null) !== owner || !get().stateLoaded) return;
+        const canSync = canSyncProductivity(auth.currentUser, useIntroStore.getState());
+        set({
+          syncStatus: canSync && envelope.outbox.length ? 'pending' : 'local',
+        });
+        if (canSync) void get().syncNow();
+      } catch {
+        if ((auth.currentUser?.uid ?? null) === owner) set({ syncStatus: 'error' });
+      } finally {
+        productivityRuntime.saveInFlight = false;
+        if (productivityRuntime.saveQueued) {
+          productivityRuntime.saveQueued = false;
+          void get().saveState();
+        }
       }
-    }
+    });
   },
 
   syncNow: async () => {
+    const owner = auth.currentUser?.uid ?? null;
     const syncStartedAt = Date.now();
     const user = auth.currentUser;
     const intro = useIntroStore.getState();
-    const passwordProvider = user?.providerData.some((item) => item.providerId === 'password');
-    const canSync = Boolean(
-      intro.syncEnabled && user && !user.isAnonymous && (!passwordProvider || user.emailVerified),
-    );
+    const canSync = canSyncProductivity(user, intro);
     if (!canSync || !user) {
       set({ syncStatus: 'local' });
       return;
@@ -111,32 +119,29 @@ export const createPersistenceSlice: StateCreator<
     productivityRuntime.syncInFlight = true;
     set({ syncStatus: 'syncing' });
     try {
-      const result = await synchronizeProductivity(user.uid, toProductivityData(get()));
-      if (result.data.preferences) {
-        applyUserPreferences(result.data.preferences);
-      }
-      const normalized = normalizeLoadedData(result.data);
-      const currentData = toProductivityData(get());
-      const stateChanged =
-        JSON.stringify(normalized.goals) !== JSON.stringify(currentData.goals) ||
-        JSON.stringify(normalized.habits) !== JSON.stringify(currentData.habits) ||
-        JSON.stringify(normalized.weeklyHistory) !== JSON.stringify(currentData.weeklyHistory) ||
-        normalized.lastResetDate !== currentData.lastResetDate ||
-        normalized.streakCount !== currentData.streakCount ||
-        normalized.lastCompletedDate !== currentData.lastCompletedDate ||
-        normalized.totalXp !== currentData.totalXp;
-      set(
-        stateChanged
-          ? {
-              ...statePatch(normalized),
-              syncStatus: result.pending ? 'pending' : 'synced',
-              lastSyncedAt: result.lastSyncedAt,
-            }
-          : {
-              syncStatus: result.pending ? 'pending' : 'synced',
-              lastSyncedAt: result.lastSyncedAt,
-            },
-      );
+      let base = toProductivityData(get());
+      const result = await synchronizeProductivity(user.uid, () => {
+        if ((auth.currentUser?.uid ?? null) !== owner) throw new Error('owner-changed');
+        base = toProductivityData(get());
+        return base;
+      });
+      await runProductivityWrite(async () => {
+        if ((auth.currentUser?.uid ?? null) !== owner) return;
+        const currentData = toProductivityData(get());
+        const merged = preserveConcurrentProductivity(base, currentData, result.data);
+        if (merged.preferences) applyUserPreferences(merged.preferences);
+        const normalized = normalizeLoadedData(merged);
+        const concurrent = JSON.stringify(merged) !== JSON.stringify(result.data);
+        const stateChanged =
+          JSON.stringify(statePatch(normalized)) !== JSON.stringify(statePatch(currentData));
+        set({
+          ...(stateChanged ? statePatch(normalized) : {}),
+          syncStatus: concurrent || result.pending ? 'pending' : 'synced',
+          lastSyncedAt: result.lastSyncedAt,
+        });
+        if (concurrent) await persistLocalProductivity(normalized, user.uid);
+      });
+      if ((auth.currentUser?.uid ?? null) !== owner) return;
       recordTelemetry(
         'sync.completed',
         {
@@ -164,9 +169,8 @@ export const createPersistenceSlice: StateCreator<
         message.includes('fetch') ||
         message.includes('offline') ||
         message.includes('aborted');
-      set({
-        syncStatus: isOffline ? 'offline' : 'error',
-      });
+      if ((auth.currentUser?.uid ?? null) === owner)
+        set({ syncStatus: isOffline ? 'offline' : 'error' });
       recordTelemetry('sync.completed', { result: 'error' }, Date.now() - syncStartedAt);
     } finally {
       productivityRuntime.syncInFlight = false;
@@ -195,23 +199,22 @@ export const createPersistenceSlice: StateCreator<
         streakCount: 0,
         totalXp: 0,
       };
-      const selected =
-        strategy === 'cloud'
-          ? (cloud?.data ?? emptyCloud)
-          : combineProductivity(localData, cloud?.data ?? emptyCloud);
+      const cloudData = cloud?.data ?? emptyCloud;
+      const cloudHasData = hasMeaningfulProductivityData(cloudData);
+      // "Usar nube" con una nube vacía no puede borrar lo local. En ese caso
+      // se conserva y se empuja lo que hay; el usuario igual eligió continuar.
+      const shouldPush = strategy !== 'cloud' || !cloudHasData;
+      const selected = shouldPush ? combineProductivity(localData, cloudData) : cloudData;
       const normalized = normalizeLoadedData(selected);
       if (normalized.preferences) {
         applyUserPreferences(normalized.preferences);
       }
       let lastSyncedAt = new Date().toISOString();
-      if (strategy === 'cloud') {
-        await replaceLocalProductivity(
-          normalized,
-          cloud?.metadata ?? {},
-          cloud?.summaryMeta ?? null,
-          cloud?.pullState,
-          user.uid,
-        );
+      let syncStatus: 'synced' | 'pending' = 'synced';
+      if (shouldPush) {
+        const result = await synchronizeProductivity(user.uid, normalized);
+        lastSyncedAt = result.lastSyncedAt;
+        syncStatus = result.pending ? 'pending' : 'synced';
       } else {
         await replaceLocalProductivity(
           normalized,
@@ -220,8 +223,6 @@ export const createPersistenceSlice: StateCreator<
           cloud?.pullState,
           user.uid,
         );
-        const result = await synchronizeProductivity(user.uid, normalized);
-        lastSyncedAt = result.lastSyncedAt;
       }
       if (previousAnonymousUid?.trim()) {
         await clearLocalProductivity(previousAnonymousUid);
@@ -233,7 +234,7 @@ export const createPersistenceSlice: StateCreator<
         ...statePatch(normalized),
         localLoaded: true,
         stateLoaded: true,
-        syncStatus: 'synced',
+        syncStatus,
         lastSyncedAt,
       });
     } catch {

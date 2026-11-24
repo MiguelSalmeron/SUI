@@ -44,9 +44,9 @@ module.exports = {
     ],
   },
   transformIgnorePatterns: [
-    // firebase y @firebase se publican como ESM puro: sin transformarlos,
-    // cualquier suite que importe un módulo que toque Firestore revienta con
-    // "Unexpected token 'export'" aunque el test mockee sus propios servicios.
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo|firebase|@firebase)/)',
+    // firebase/@firebase y @react-navigation publican ESM en `main`. Sin
+    // transformarlos, la suite revienta con "Unexpected token 'export'" en
+    // cuanto un import real los carga, aunque el test mockee otra cosa.
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo|@expo|firebase|@firebase|@react-navigation)/)',
   ],
 };

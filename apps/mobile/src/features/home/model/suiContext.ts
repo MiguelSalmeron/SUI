@@ -3,7 +3,7 @@ import type { TranslationKey } from '@/shared/i18n/translations';
 import type { Goal, Habit, TimelineItem } from '@/shared/types/models';
 import type { PlanStep } from './dayPlan';
 
-export type SuiContextKind = 'carga_alta' | 'oportunidad' | 'celebracion' | 'clima_demo';
+export type SuiContextKind = 'carga_alta' | 'oportunidad' | 'celebracion';
 
 export interface SuiContext {
   kind: SuiContextKind;
@@ -64,16 +64,5 @@ export const selectSuiContext = ({
 
   const minute = now.getHours() * 60 + now.getMinutes();
   if (minute < 7 * 60 || minute >= 20 * 60) return null;
-  const target = step.target;
-  const habit =
-    target.kind === 'habit' ? habits.find((item) => item.id === target.habitId) : undefined;
-  if (
-    habit?.plannedTime &&
-    /^(1[6-9]):[0-5]\d$/.test(habit.plannedTime) &&
-    minute >= 15 * 60 &&
-    minute < 17 * 60
-  ) {
-    return context('clima_demo', { title });
-  }
   return context('oportunidad', { title, minutes: Math.min(20, step.blockMinutes) });
 };

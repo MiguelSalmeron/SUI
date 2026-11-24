@@ -100,7 +100,7 @@ it.each([6, 20, 23])('sin señal de carga ni avance no inventa oportunidad a las
   ).toBeNull();
 });
 
-it('clima demo sólo deriva de hábito con horario real; no usa horas asignadas por agenda', () => {
+it('no inventa clima desde horario de hábito', () => {
   const habit: Habit = {
     id: 'h',
     title: 'Caminar',
@@ -116,7 +116,7 @@ it('clima demo sólo deriva de hábito con horario real; no usa horas asignadas 
     timelineItems: [],
     now: new Date(2026, 9, 7, 16),
   });
-  expect(selectSuiContext(data)?.kind).toBe('clima_demo');
+  expect(selectSuiContext(data)?.kind).toBe('oportunidad');
   expect(selectSuiContext({ ...data, habits: [{ ...habit, plannedTime: undefined }] })?.kind).toBe(
     'oportunidad',
   );
@@ -155,7 +155,7 @@ it('copy y drafts ES/EN resuelven todos los params sin afirmar clima real', () =
     }),
     input({ goals: [], habits: [habit], timelineItems: [], now: new Date(2026, 9, 7, 16) }),
   ];
-  expect(new Set(cases.map((data) => selectSuiContext(data)?.kind)).size).toBe(4);
+  expect(new Set(cases.map((data) => selectSuiContext(data)?.kind)).size).toBe(3);
   for (const data of cases) {
     const result = selectSuiContext(data)!;
     for (const locale of ['es', 'en'] as const) {

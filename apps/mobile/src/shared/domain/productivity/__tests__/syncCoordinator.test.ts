@@ -1,6 +1,11 @@
 jest.mock('../sync/syncApi', () => ({ requestProductivitySync: jest.fn() }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { synchronizeProductivity, type SyncDependencies } from '../sync/syncCoordinator';
+import {
+  persistLocalProductivity,
+  writeLocalProductivity,
+} from '../persistence/productivityRepository';
 import type {
   ProductivityData,
   ProductivityEnvelopeV9,
@@ -364,7 +369,9 @@ describe('productivity sync coordinator v9', () => {
       .mockResolvedValueOnce(response({ syncEpoch: 1 }));
 
     let storedEnvelope = local;
-    const { persistLocalProductivity } = jest.requireActual('../persistence/productivityRepository');
+    const { persistLocalProductivity } = jest.requireActual(
+      '../persistence/productivityRepository',
+    );
     const deps: SyncDependencies = {
       persistLocal: jest.fn(async (d, u) => {
         const env = await persistLocalProductivity(d, u);
@@ -392,6 +399,99 @@ describe('productivity sync coordinator v9', () => {
     expect(storedEnvelope.outbox.filter((m) => m.entityType === 'summary')).toHaveLength(0);
   });
 
+  it('bootstrap con nube vacía conserva el estado local y lo vuelve a subir', async () => {
+    (AsyncStorage as unknown as { __reset: () => void }).__reset();
+    const localData: ProductivityData = {
+      ...emptyData(),
+      habits: [
+        {
+          id: 'habit-local',
+          title: 'Hábito local',
+          completed: false,
+          frequency: 'daily',
+          streak: 2,
+          createdAt: '2026-10-01',
+        },
+      ],
+      streakCount: 2,
+      totalXp: 20,
+    };
+    const seeded = await persistLocalProductivity(localData, 'user-empty-cloud');
+    // Simula un sobre que ya estaba marcado como sincronizado: sin outbox.
+    let stored: ProductivityEnvelopeV9 = { ...seeded, outbox: [] };
+    await writeLocalProductivity(stored, 'user-empty-cloud');
+
+    const requestSync = jest
+      .fn()
+      .mockResolvedValueOnce(response({ syncEpoch: 1 }))
+      .mockImplementationOnce(async (request: { mutations: SyncMutation[] }) =>
+        response({
+          syncEpoch: 1,
+          outcomes: request.mutations.map((item) => ({
+            mutationId: item.mutationId,
+            status: 'applied' as const,
+            serverRevision: 1,
+          })),
+        }),
+      );
+
+    const deps: SyncDependencies = {
+      persistLocal: jest.fn(async (data, uid, options) => {
+        const envelope = await persistLocalProductivity(data, uid, options);
+        stored = envelope;
+        return envelope;
+      }),
+      loadLocal: jest.fn(async () => stored),
+      writeLocal: jest.fn(async (value) => {
+        stored = value;
+      }),
+      requestSync,
+      getDeviceId: jest.fn(async () => 'device-a'),
+      now: () => '2026-10-22T12:00:00.000Z',
+    };
+
+    const result = await synchronizeProductivity('user-empty-cloud', localData, deps);
+
+    expect(requestSync.mock.calls[0][0].pull.mode).toBe('bootstrap');
+    const retryMutations = requestSync.mock.calls[1][0].mutations as SyncMutation[];
+    const localHabit = retryMutations.find((item) => item.entityId === 'habit-local');
+    expect(localHabit).toBeDefined();
+    expect(localHabit?.baseServerRevision).toBe(0);
+    expect(localHabit?.operation).toBe('upsert');
+    expect(result.data.habits).toHaveLength(1);
+    expect(result.data.habits[0].id).toBe('habit-local');
+    expect(stored.outbox).toHaveLength(0);
+  });
+
+  it('bootstrap con nube vacía no reencola un estado local vacío', async () => {
+    (AsyncStorage as unknown as { __reset: () => void }).__reset();
+    const emptyBootstrapEnvelope: ProductivityEnvelopeV9 = {
+      schemaVersion: 9,
+      data: emptyData(),
+      metadata: {},
+      summaryMeta: null,
+      outbox: [],
+      pullState: { syncEpoch: null, cursors, needsBootstrap: true, needsRebase: false },
+      lastSyncedAt: null,
+    };
+    const persistLocalMock = jest.fn(async () => emptyBootstrapEnvelope);
+    const deps: SyncDependencies = {
+      persistLocal: persistLocalMock,
+      loadLocal: jest.fn(async () => emptyBootstrapEnvelope),
+      writeLocal: jest.fn(async () => undefined),
+      requestSync: jest
+        .fn()
+        .mockResolvedValueOnce(response({ syncEpoch: 1 }))
+        .mockResolvedValueOnce(response({ syncEpoch: 1 })),
+      getDeviceId: jest.fn(async () => 'device-a'),
+      now: () => '2026-10-22T12:00:00.000Z',
+    };
+
+    await synchronizeProductivity('user-empty-local', emptyData(), deps);
+
+    expect(persistLocalMock).not.toHaveBeenCalled();
+  });
+
   it('rebase actualiza baseServerRevision de mutaciones pendientes en outbox tras completar respuesta previa', async () => {
     const initial = envelope();
     const newer: SyncMutation = {
@@ -399,7 +499,10 @@ describe('productivity sync coordinator v9', () => {
       mutationId: 'mutation-2',
       baseServerRevision: 1,
       fingerprint: 'newer',
-      payload: { ...(mutation.payload as ProductivityData['habits'][number]), title: 'Nueva Versión' },
+      payload: {
+        ...(mutation.payload as ProductivityData['habits'][number]),
+        title: 'Nueva Versión',
+      },
     };
     const latest = envelope([newer]);
     latest.data.habits[0].title = 'Nueva Versión';

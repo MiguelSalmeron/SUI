@@ -90,7 +90,7 @@ export function buildDayPlan(input: {
         ...(milestone ? { parentTitle: goal.title } : {}),
         reasonKey,
         ...(days >= 2 && days <= 7 ? { reasonParams: { days } } : {}),
-        blockMinutes,
+        blockMinutes: milestone?.estimatedMinutes ?? blockMinutes,
       },
     });
   }

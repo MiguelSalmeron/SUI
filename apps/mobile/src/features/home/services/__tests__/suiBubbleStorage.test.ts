@@ -26,9 +26,9 @@ it('reentradas no suman avisos; máximo tres sugerencias por día, sin títulos 
   await rememberSuiBubble(today, 'oportunidad');
   const saved = await rememberSuiBubble(today, 'celebracion');
   expect(saved.shown).toHaveLength(3);
-  expect(canShowSuiBubble(saved, 'clima_demo')).toBe(false);
+  expect(canShowSuiBubble(saved, 'oportunidad')).toBe(false);
   expect(canShowSuiBubble(saved, 'carga_alta')).toBe(false);
-  expect(await rememberSuiBubble(today, 'clima_demo')).toEqual(saved);
+  expect(await rememberSuiBubble(today, 'oportunidad')).toEqual(saved);
   expect(Object.keys(saved).sort()).toEqual(['dayKey', 'dismissed', 'shown']);
 });
 

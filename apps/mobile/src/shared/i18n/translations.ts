@@ -6,6 +6,7 @@
  * El test `i18n.test.ts` verifica además que ES y EN tengan claves idénticas.
  */
 
+import { planning } from './messages/planning';
 import { loading } from './messages/loading';
 import { brand } from './messages/brand';
 import { welcome } from './messages/welcome';
@@ -39,6 +40,7 @@ import { common } from './messages/common';
 export const translations = {
   es: {
     ...loading.es,
+    ...planning.es,
     ...brand.es,
     ...welcome.es,
     ...onboarding.es,
@@ -70,6 +72,7 @@ export const translations = {
   },
   en: {
     ...loading.en,
+    ...planning.en,
     ...brand.en,
     ...welcome.en,
     ...onboarding.en,

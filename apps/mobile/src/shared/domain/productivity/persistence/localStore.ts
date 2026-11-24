@@ -11,6 +11,7 @@ import {
 import {
   combineProductivity,
   emptyPullState,
+  hasMeaningfulProductivityData,
   migrateLegacy,
   parseProductivityEnvelopeV9,
 } from './envelope';
@@ -114,6 +115,19 @@ export const replaceLocalProductivity = async (
     },
     uid,
   );
+};
+
+/**
+ * Responde si hay algo que valga la pena migrar para ese dueño.
+ *
+ * Mira el sobre persistido, no el estado en memoria: en un arranque en frío el
+ * store todavía puede estar vacío aunque las metas estén en disco. Incluye el
+ * outbox porque una mutación pendiente también es trabajo del usuario que no
+ * se debe tirar.
+ */
+export const hasLocalProductivityData = async (uid?: string | null): Promise<boolean> => {
+  const envelope = await loadLocalProductivity(uid);
+  return hasMeaningfulProductivityData(envelope.data) || envelope.outbox.length > 0;
 };
 
 export const clearLocalProductivity = async (uid?: string | null): Promise<void> => {

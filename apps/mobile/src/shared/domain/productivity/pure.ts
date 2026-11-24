@@ -19,3 +19,6 @@ export {
   DEFAULT_GOAL_MIRROR,
   DEFAULT_HABIT_MIRROR,
 } from './model/mirror';
+
+export { buildDayPlan, rankDayCandidates } from './model/dayPlan';
+export type { AvailableTime, Energy, PlanStep } from './model/dayPlan';

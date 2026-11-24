@@ -6,6 +6,7 @@
  * validen con las mismas reglas.
  */
 
+import { isEstimatedMinutes } from './chat';
 import type {
   DailySnapshot,
   DayOfWeek,
@@ -85,10 +86,11 @@ export const isGoal = (value: unknown, entityId?: string): value is Goal =>
   value.milestones.every(
     (item) =>
       isRecord(item) &&
-      onlyKeys(item, ['id', 'title', 'completed']) &&
+      onlyKeys(item, ['id', 'title', 'completed', 'estimatedMinutes']) &&
       nonEmptyString(item.id, 240) &&
       nonEmptyString(item.title, 240) &&
-      typeof item.completed === 'boolean',
+      typeof item.completed === 'boolean' &&
+      (item.estimatedMinutes === undefined || isEstimatedMinutes(item.estimatedMinutes)),
   ) &&
   (value.impactDays === undefined ||
     (Array.isArray(value.impactDays) &&

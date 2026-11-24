@@ -14,6 +14,8 @@
  */
 
 export * from './productivity';
+export * from './chat';
+export * from './planning';
 export * from './sync';
 export * from './billing';
 export * from './widgets';

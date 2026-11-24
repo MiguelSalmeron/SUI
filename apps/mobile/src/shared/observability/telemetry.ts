@@ -18,7 +18,13 @@ type TelemetryEvent =
   | 'productivity.completed'
   | 'pomodoro.completed'
   | 'connection.completed'
-  | 'mirror.completed';
+  | 'mirror.completed'
+  | 'planning.changed'
+  | 'planning.completed'
+  | 'planning.undo'
+  | 'planning.sync'
+  | 'funnel.d1_retained'
+  | 'funnel.fifth_focus_session';
 
 type TelemetryAttributes = Record<string, string | number | boolean>;
 

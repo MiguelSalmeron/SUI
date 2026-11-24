@@ -4,7 +4,7 @@ import type { SuiContextKind } from '../model/suiContext';
 
 const STORAGE_KEY = 'sui-home-bubble-v1';
 const MAX_DAILY_BUBBLES = 3;
-const KINDS: readonly SuiContextKind[] = ['carga_alta', 'oportunidad', 'celebracion', 'clima_demo'];
+const KINDS: readonly SuiContextKind[] = ['carga_alta', 'oportunidad', 'celebracion'];
 
 export interface SuiBubbleDay {
   dayKey: string;

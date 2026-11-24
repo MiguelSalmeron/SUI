@@ -70,3 +70,5 @@ export const getAppCheckToken = async (): Promise<string> => {
     return '';
   }
 };
+
+export { onAuthStateChanged } from 'firebase/auth';

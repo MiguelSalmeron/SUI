@@ -11,6 +11,7 @@ import {
   applyPendingMutations,
   clearLocalProductivity,
   getProductivityStorageKey,
+  hasLocalProductivityData,
   hasMeaningfulProductivityData,
   isDefaultSummary,
   loadLocalProductivity,
@@ -292,6 +293,38 @@ describe('productivity repository v9', () => {
     expect(hasMeaningfulProductivityData({ streakCount: 3 })).toBe(true);
     expect(hasMeaningfulProductivityData({ totalXp: 50 })).toBe(true);
     expect(hasMeaningfulProductivityData({ habits: [habit()] })).toBe(true);
+  });
+
+  it('hasLocalProductivityData lee el disco aunque el store en memoria esté vacío', async () => {
+    expect(await hasLocalProductivityData('user-disco')).toBe(false);
+
+    await persistLocalProductivity(
+      {
+        ...emptyData(),
+        goals: [
+          {
+            id: 'goal-disco',
+            title: 'Meta en disco',
+            deadline: '2026-12-31',
+            progress: 0,
+            milestones: [],
+            completed: false,
+            gravity: 'high',
+            createdAt: '2026-10-22',
+          },
+        ],
+      },
+      'user-disco',
+    );
+
+    expect(await hasLocalProductivityData('user-disco')).toBe(true);
+  });
+
+  it('hasLocalProductivityData también detecta un outbox pendiente sin datos visibles', async () => {
+    await persistLocalProductivity({ ...emptyData(), habits: [habit()] }, 'user-outbox');
+    await persistLocalProductivity(emptyData(), 'user-outbox');
+
+    expect(await hasLocalProductivityData('user-outbox')).toBe(true);
   });
 
   it('migrateLocalGuestToUser transfiere datos de invitado al namespace del usuario', async () => {

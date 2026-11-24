@@ -32,3 +32,5 @@ export const waitForAuthReady = async (): Promise<void> => {
     // Local-first: un SDK de auth que no responde no debe bloquear la carga.
   }
 };
+
+export { runProductivityWrite } from '../persistence/writeQueue';

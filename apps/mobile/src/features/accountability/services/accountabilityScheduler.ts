@@ -1,3 +1,4 @@
+import { getEffectiveSchedule } from '@/shared/focus/effectiveSchedule';
 /**
  * Scheduler de Accountability (Fase 2) — plan §7.2.
  *
@@ -180,6 +181,7 @@ export const scheduleAccountabilityNotifications = async (input: {
       now: input.now ?? new Date(),
       permission,
       scheduledIdentifiers,
+      effectiveSchedule: getEffectiveSchedule(),
       ...(input.horizonDays !== undefined ? { horizonDays: input.horizonDays } : {}),
     });
 

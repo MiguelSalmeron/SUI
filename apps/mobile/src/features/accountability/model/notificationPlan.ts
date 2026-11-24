@@ -1,3 +1,4 @@
+import type { EffectiveSchedule } from '@/shared/focus/effectiveSchedule';
 /**
  * Planificador puro de notificaciones de Accountability (Fase 2) — plan §7.2.
  *
@@ -44,6 +45,16 @@ export const PREPARE_LEAD_MINUTES = 20;
 
 /** Minutos después del inicio de la ventana para pedir check-in. */
 export const CHECK_IN_DELAY_MINUTES = 45;
+
+/**
+ * Techo absoluto de alertas programadas por corrida. iOS no conserva más de
+ * ~64 notificaciones locales pendientes a la vez; con el horizonte standard
+ * (7 días × cap diario 6 + un digest) el peor caso real es ~43, pero el
+ * horizonte es configurable: si algún rollout lo estira, este techo evita
+ * que una corrida grande se pierda silenciosamente en el límite del sistema.
+ * Se conservan las más cercanas: el orden ya viene día-a-día cronológico.
+ */
+export const MAX_SCHEDULED_ALERTS = 60;
 
 /**
  * Gracia tras una reconciliación para re-emitir alertas tardías (overdue).
@@ -104,6 +115,7 @@ export type NotificationPlanInput = {
   permission: 'granted' | 'denied' | 'blocked';
   /** Identificadores actualmente programados en el sistema. */
   scheduledIdentifiers: string[];
+  effectiveSchedule?: EffectiveSchedule | null;
   /** Horizonte de días a programar (default 7, plan §7.1). */
   horizonDays?: number;
 };
@@ -248,7 +260,13 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
   const candidates: PlannedAlert[] = [];
 
   const prepareEnabled = profile.prepareNoticesEnabled !== false;
-  const dailyCap = Math.min(profile.maxNotificationsPerDay, MAX_NOTIFICATIONS_PER_DAY);
+  // El planificador es puro y no revalida el perfil: si `maxNotificationsPerDay`
+  // llegara corrupto (migraciones futuras), retoma el default en vez de dejar
+  // un cap NaN que inhabilitaría el filtro por día completa.
+  const declaredCap = Number.isFinite(profile.maxNotificationsPerDay)
+    ? profile.maxNotificationsPerDay
+    : MAX_NOTIFICATIONS_PER_DAY;
+  const dailyCap = Math.max(0, Math.min(declaredCap, MAX_NOTIFICATIONS_PER_DAY));
 
   const tryAdd = (
     commitment: AccountabilityCommitment,
@@ -277,7 +295,17 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
 
   const today = toLocalDateKey(now);
   for (const commitment of activeCommitments.values()) {
-    const occurrences = nextOccurrences(commitment.schedule, now, horizonDays);
+    const schedule = input.effectiveSchedule;
+    const overrides = schedule?.blocks.filter(
+      (block) =>
+        block.subjectType === commitment.subjectType && block.subjectId === commitment.subjectId,
+    );
+    const managed = schedule?.subjects.includes(
+      `${commitment.subjectType}:${commitment.subjectId}`,
+    );
+    const occurrences = managed
+      ? (overrides ?? [])
+      : nextOccurrences(commitment.schedule, now, horizonDays);
     const effective = effectiveIntensity(commitment, profile);
     const intensity: NotificationIntensity = effective === 'custom' ? 'firm' : effective;
     const closing = thirdStage(intensity, profile.allowEscalation);
@@ -376,7 +404,7 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
   });
   const perDayCount = new Map<string, number>();
   let lastEscalationAt = Number.NEGATIVE_INFINITY;
-  const alerts = allocationOrder.filter((alert) => {
+  const relevantAlerts = allocationOrder.filter((alert) => {
     if (
       alert.escalationReissue &&
       alert.fireAt.getTime() - lastEscalationAt < ESCALATION_COOLDOWN_MINUTES * 60_000
@@ -390,6 +418,8 @@ export const planNotifications = (input: NotificationPlanInput): NotificationPla
     if (alert.escalationReissue) lastEscalationAt = alert.fireAt.getTime();
     return true;
   });
+  // Techo absoluto (iOS ~64 pendientes): se quedan las más cercanas.
+  const alerts = relevantAlerts.slice(0, MAX_SCHEDULED_ALERTS);
   alerts.sort(
     (a, b) => a.fireAt.getTime() - b.fireAt.getTime() || a.identifier.localeCompare(b.identifier),
   );

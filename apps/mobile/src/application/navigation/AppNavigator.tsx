@@ -1,3 +1,4 @@
+import { PlanningSettingsScreen } from '@/features/planning/public';
 import { useMemo } from 'react';
 import { View } from 'react-native';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
@@ -17,6 +18,7 @@ import { ConnectionsScreen, SettingsScreen } from '@/features/settings/public';
 import { AccountabilitySettingsScreen } from '@/features/accountability/public';
 import { useAppTheme } from '@/shared/theme/theme';
 import { TabNavigator } from './TabNavigator';
+import { suiLinking } from './linking';
 import type { RootStackParamList } from '@/shared/navigation/types';
 import { useI18n } from '@/shared/i18n/i18n';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
@@ -54,7 +56,7 @@ export const AppNavigator = () => {
   } as const;
 
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer theme={navTheme} linking={suiLinking}>
       {/* Aviso de celebración global: así también se ve sobre las pantallas del stack. */}
       <View style={{ flex: 1 }}>
         <Stack.Navigator
@@ -119,6 +121,17 @@ export const AppNavigator = () => {
               headerBackTitle: t('nav.backHome'),
             }}
           />
+          {PRODUCT_CONFIG.adaptivePlanningEnabled ? (
+            <Stack.Screen
+              name="PlanningSettings"
+              component={PlanningSettingsScreen}
+              options={{
+                ...standardHeader,
+                title: t('planning.title'),
+                headerBackTitle: t('nav.backSettings'),
+              }}
+            />
+          ) : null}
           <Stack.Screen
             name="Connections"
             component={ConnectionsScreen}

@@ -1,5 +1,7 @@
 export const PRODUCT_CONFIG = {
   environment: process.env.EXPO_PUBLIC_APP_ENV?.trim() || 'development',
+  chatPlanProposalsEnabled: process.env.EXPO_PUBLIC_CHAT_PLAN_PROPOSALS_ENABLED?.trim() === 'true',
+  adaptivePlanningEnabled: process.env.EXPO_PUBLIC_ADAPTIVE_PLANNING_ENABLED?.trim() === 'true',
   minimumAge: 18,
   policyVersion: process.env.EXPO_PUBLIC_POLICY_VERSION?.trim() || '2026-08-27',
   termsUrl: process.env.EXPO_PUBLIC_TERMS_URL?.trim() || '',

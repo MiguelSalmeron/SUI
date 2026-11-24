@@ -95,6 +95,9 @@ interface AccountabilityState {
     stage: string,
   ) => Promise<SaveResult>;
   /** Garantiza la existencia de los ciclos indicados (idempotente, batch). */
+  setCycleTimes: (
+    requested: { commitmentId: string; localDate: string; time: string }[],
+  ) => Promise<SaveResult>;
   ensureCycles: (
     requested: { commitmentId: string; localDate: string; time: string }[],
   ) => Promise<SaveResult>;
@@ -343,6 +346,29 @@ export const useAccountabilityStore = create<AccountabilityState>((set, get) => 
       return persist((envelope) => ({
         ...envelope,
         facts: [{ ...fact, id: `${cycleId}:${fact.kind}:${nowIso()}`, cycleId }, ...envelope.facts],
+      }));
+    },
+
+    setCycleTimes: async (requested) => {
+      const times = new Map(
+        requested.map((item) => [cycleIdFor(item.commitmentId, item.localDate), item.time]),
+      );
+      if (
+        !get().cycles.some(
+          (cycle) =>
+            times.has(cycle.id) &&
+            times.get(cycle.id) !== cycle.time &&
+            ['configured', 'scheduled', 'due'].includes(cycle.status),
+        )
+      )
+        return { outcome: 'saved', envelope: snapshot() };
+      return persist((envelope) => ({
+        ...envelope,
+        cycles: envelope.cycles.map((cycle) =>
+          times.has(cycle.id) && ['configured', 'scheduled', 'due'].includes(cycle.status)
+            ? { ...cycle, time: times.get(cycle.id)! }
+            : cycle,
+        ),
       }));
     },
 

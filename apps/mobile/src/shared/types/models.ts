@@ -16,6 +16,7 @@ export interface GoogleEvent {
   startAt: string; // ISO original o fecha local de día completo
   endAt: string;
   allDay: boolean;
+  transparency?: 'opaque' | 'transparent';
   timeZone?: string;
   location?: string;
   type: GoogleEventType;
@@ -35,4 +36,5 @@ export interface TimelineItem {
   originalId: string;
   /** Timestamp ISO para ordenar sin depender del texto visible de la hora. */
   startAt?: string;
+  endAt?: string;
 }

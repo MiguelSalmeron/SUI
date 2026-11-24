@@ -14,20 +14,29 @@ const MAX_FOCUS_HISTORY_DAYS = 14;
 const clampMinutes = (minutes: number): number =>
   Math.min(POMODORO_MAX_MINUTES, Math.max(POMODORO_MIN_MINUTES, Math.round(minutes)));
 
+const newSessionId = (): string => `focus:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+
 interface PomodoroState {
   /** Duración habitual del usuario; cada paso conserva su duración aparte. */
   minutes: number;
   sessionMinutes: number | null;
+  /** Identificador efímero de la sesión en curso (null si no hay una). */
+  sessionId: string | null;
+  /** Dueño de la sesión (uid o 'local'); evita heredar cierres entre cuentas. */
+  sessionOwner: string | null;
   /** Notificar al terminar la sesión (opt-in explícito). */
   notifyOnComplete: boolean;
   /** Segundos restantes de la sesión actual (sólo memoria, no se persiste). */
   secondsLeft: number;
   running: boolean;
+  paused?: boolean;
   /** Instante absoluto de fin; permite reconciliar en background/reinicio. */
   targetEndTime: number | null;
   /** Estadísticas del día actual (se reinician al cambiar de fecha). */
   dayKey: string;
   sessions: number;
+  /** Sesiones completadas de por vida; no se reinicia con el día. */
+  totalSessions: number;
   focusMinutes: number;
   /** Qué estás avanzando; nulo si la sesión es libre. Se persiste para sobrevivir reinicios. */
   focusTarget: FocusTarget | null;
@@ -61,8 +70,11 @@ export const hasActivePomodoroSession = (state: {
   sessionMinutes?: number | null;
   running: boolean;
   secondsLeft: number;
+  paused?: boolean;
 }): boolean =>
-  state.running || (state.secondsLeft > 0 && state.secondsLeft < getSessionMinutes(state) * 60);
+  state.running ||
+  state.paused === true ||
+  (state.secondsLeft > 0 && state.secondsLeft < getSessionMinutes(state) * 60);
 
 const sanitizeSessionMinutes = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? clampMinutes(value) : null;
@@ -72,7 +84,6 @@ const emptyDay = () => ({
   sessions: 0,
   focusMinutes: 0,
 });
-
 // Acá se suma la sesión al día de hoy dentro del historial: si ya existe la
 // entrada se acumula, si no se crea. Se ordena por día y se recorta al tope
 // para que el arreglo nunca crezca sin control en el teléfono.
@@ -153,11 +164,16 @@ type PersistedPomodoro = Pick<
   PomodoroState,
   | 'minutes'
   | 'sessionMinutes'
+  | 'sessionId'
+  | 'sessionOwner'
   | 'notifyOnComplete'
   | 'dayKey'
   | 'sessions'
+  | 'totalSessions'
   | 'focusMinutes'
   | 'running'
+  | 'paused'
+  | 'secondsLeft'
   | 'targetEndTime'
   | 'focusTarget'
   | 'history'
@@ -166,11 +182,15 @@ type PersistedPomodoro = Pick<
 const initialState = {
   minutes: DEFAULT_POMODORO_MINUTES,
   sessionMinutes: null as number | null,
+  sessionId: null as string | null,
+  sessionOwner: null as string | null,
   notifyOnComplete: false,
   secondsLeft: DEFAULT_POMODORO_MINUTES * 60,
   running: false,
+  paused: false,
   targetEndTime: null,
   ...emptyDay(),
+  totalSessions: 0,
   focusTarget: null as FocusTarget | null,
   history: [] as FocusDay[],
 };
@@ -222,7 +242,10 @@ export const usePomodoroStore = create<PomodoroState>()(
           return {
             focusTarget: target,
             sessionMinutes: duration,
+            paused: false,
             secondsLeft: (duration ?? state.minutes) * 60,
+            sessionId: null,
+            sessionOwner: null,
             targetEndTime: null,
           };
         }),
@@ -236,14 +259,16 @@ export const usePomodoroStore = create<PomodoroState>()(
             secondsLeft: activeSeconds,
             sessionMinutes: getSessionMinutes(state),
             running: true,
+            paused: false,
             targetEndTime: Date.now() + activeSeconds * 1000,
+            sessionId: state.sessionId ?? newSessionId(),
           };
         }),
 
       pause: () =>
         set((state) => {
           if (!state.running) return state;
-          return { running: false, targetEndTime: null };
+          return { running: false, paused: true, targetEndTime: null };
         }),
 
       resume: () =>
@@ -255,13 +280,18 @@ export const usePomodoroStore = create<PomodoroState>()(
             secondsLeft: activeSeconds,
             sessionMinutes: getSessionMinutes(state),
             running: true,
+            paused: false,
             targetEndTime: Date.now() + activeSeconds * 1000,
+            sessionId: state.sessionId ?? newSessionId(),
           };
         }),
 
       reset: () =>
         set((state) => ({
+          sessionId: null,
+          sessionOwner: null,
           running: false,
+          paused: false,
           targetEndTime: null,
           sessionMinutes: state.focusTarget ? getSessionMinutes(state) : null,
           secondsLeft: (state.focusTarget ? getSessionMinutes(state) : state.minutes) * 60,
@@ -274,10 +304,14 @@ export const usePomodoroStore = create<PomodoroState>()(
           const stats = state.dayKey === today ? state : emptyDay();
           return {
             running: false,
+            paused: false,
             targetEndTime: null,
             secondsLeft: 0,
+            sessionId: null,
+            sessionOwner: null,
             dayKey: stats.dayKey,
             sessions: stats.sessions + 1,
+            totalSessions: (state.totalSessions ?? 0) + 1,
             focusMinutes: stats.focusMinutes + getSessionMinutes(state),
             sessionMinutes: state.focusTarget ? getSessionMinutes(state) : null,
             // El historial se acumula acá mismo para que cerrar la app a media
@@ -307,11 +341,16 @@ export const usePomodoroStore = create<PomodoroState>()(
       partialize: (state): PersistedPomodoro => ({
         minutes: state.minutes,
         sessionMinutes: state.sessionMinutes,
+        sessionId: state.sessionId,
+        sessionOwner: state.sessionOwner,
         notifyOnComplete: state.notifyOnComplete,
         dayKey: state.dayKey,
         sessions: state.sessions,
+        totalSessions: state.totalSessions,
         focusMinutes: state.focusMinutes,
         running: state.running,
+        paused: state.paused ?? false,
+        secondsLeft: state.secondsLeft,
         targetEndTime: state.targetEndTime,
         focusTarget: state.focusTarget,
         history: state.history,
@@ -322,9 +361,18 @@ export const usePomodoroStore = create<PomodoroState>()(
           ...current,
           ...raw,
           secondsLeft: current.secondsLeft,
+          paused: raw.paused === true,
           // Payload viejo sin estos campos hidrata sin errores.
           focusTarget: sanitizeFocusTarget(raw.focusTarget),
           sessionMinutes: sanitizeSessionMinutes(raw.sessionMinutes),
+          sessionId: typeof raw.sessionId === 'string' ? raw.sessionId : null,
+          sessionOwner: typeof raw.sessionOwner === 'string' ? raw.sessionOwner : null,
+          totalSessions:
+            typeof raw.totalSessions === 'number' &&
+            Number.isFinite(raw.totalSessions) &&
+            raw.totalSessions >= 0
+              ? Math.floor(raw.totalSessions)
+              : 0,
           history: sanitizeFocusHistory(raw.history),
         };
         // Rollover de medianoche: estadísticas de ayer no se arrastran.
@@ -336,10 +384,12 @@ export const usePomodoroStore = create<PomodoroState>()(
         if (base.running && typeof base.targetEndTime !== 'number') {
           base.running = false;
         }
-        if (!base.focusTarget && !base.running) base.sessionMinutes = null;
+        if (!base.focusTarget && !base.running && !base.paused) base.sessionMinutes = null;
         base.secondsLeft = base.running
           ? Math.max(0, Math.ceil((base.targetEndTime! - Date.now()) / 1000))
-          : getSessionMinutes(base) * 60;
+          : base.paused && typeof raw.secondsLeft === 'number' && Number.isFinite(raw.secondsLeft)
+            ? Math.min(getSessionMinutes(base) * 60, Math.max(0, raw.secondsLeft))
+            : getSessionMinutes(base) * 60;
         return base;
       },
     },
