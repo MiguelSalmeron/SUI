@@ -54,10 +54,14 @@ describe('usePomodoroEngine', () => {
       notifyOnComplete: false,
       secondsLeft: DEFAULT_POMODORO_MINUTES * 60,
       running: false,
+      paused: false,
       targetEndTime: null,
       dayKey: localDateKey(),
       sessions: 0,
+      totalSessions: 0,
       focusMinutes: 0,
+      sessionId: null,
+      sessionOwner: null,
       focusTarget: null,
       history: [],
     });
@@ -118,6 +122,26 @@ describe('usePomodoroEngine', () => {
     });
     expect(usePomodoroStore.getState().sessions).toBe(1);
     expect(triggerSpy).toHaveBeenCalledTimes(1);
+
+    await view.unmount();
+  });
+
+  it('emite el hito del quinto foco una sola vez', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-09-05T10:00:00.000Z'));
+    usePomodoroStore.setState({ totalSessions: 4 });
+
+    const view = await render(<EngineHarness />);
+    await act(async () => engineApi?.start());
+    await act(async () => {
+      jest.advanceTimersByTime(SESSION_MS + 1500);
+    });
+
+    const funnelCalls = jest
+      .mocked(recordTelemetry)
+      .mock.calls.filter(([event]) => event === 'funnel.fifth_focus_session');
+    expect(funnelCalls).toEqual([['funnel.fifth_focus_session', { completedSessions: 5 }]]);
+    expect(usePomodoroStore.getState().totalSessions).toBe(5);
 
     await view.unmount();
   });

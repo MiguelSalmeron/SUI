@@ -1,3 +1,12 @@
+import { usePlanningCalendar } from '@/shared/infrastructure/calendar/planningCalendar';
+import {
+  PlanningPanel,
+  blocksForDate,
+  checkInForToday,
+  restrictBlocksToAvailableMinutes,
+  usePlanningStore,
+} from '@/features/planning/public';
+import { PRODUCT_CONFIG } from '@/shared/config/product';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -82,7 +91,14 @@ export const OverviewScreen = () => {
   const personalizeSeeded = useProductivityStore((s) => s.personalizeSeeded);
   const dismissSeeded = useProductivityStore((s) => s.dismissSeeded);
 
-  const [googleEvents, setGoogleEvents] = useState<GoogleEvent[]>([]);
+  const calendar = usePlanningCalendar();
+  const planning = usePlanningStore();
+  const adaptive =
+    PRODUCT_CONFIG.adaptivePlanningEnabled &&
+    planning.loaded &&
+    planning.profile.preferences.enabled;
+  const [cachedEvents, setGoogleEvents] = useState<GoogleEvent[]>([]);
+  const googleEvents = PRODUCT_CONFIG.adaptivePlanningEnabled ? calendar.data : cachedEvents;
   const [now, setNow] = useState(() => new Date());
   const openingChat = useRef(false);
   const todayKey = localDateKey(now);
@@ -112,8 +128,8 @@ export const OverviewScreen = () => {
   );
 
   const timelineItems = useMemo(
-    () => buildUnifiedTimeline(todayKey, googleEvents, goals, habits),
-    [todayKey, googleEvents, goals, habits],
+    () => buildUnifiedTimeline(todayKey, googleEvents, goals, adaptive ? [] : habits),
+    [todayKey, googleEvents, goals, habits, adaptive],
   );
   // Sólo se marca el aviso si lo sembrado sigue presente: en cuanto el usuario
   // personaliza o descarta, deja de tener sentido anunciarlo.
@@ -131,10 +147,28 @@ export const OverviewScreen = () => {
   const progress = actionableItems.length
     ? Math.round((completedCount / actionableItems.length) * 100)
     : 0;
-  const dayPlan = useMemo(
-    () => buildDayPlan({ goals, habits, energy: 'normal', availableTime: null, now }),
-    [goals, habits, now],
-  );
+  const dayPlan = useMemo(() => {
+    // El check-in del día (energía + minutos) recorta el plan en ambos modos:
+    // en adaptivo se recortan los bloques de hoy; en modo libre pasa a
+    // buildDayPlan y declarar cero minutos se traduce en un día sin plan.
+    // El check-in sólo se declara con planificación adaptiva activada, pero si
+    // el flag se apaga después, lo declarado hoy sigue mandando hasta caducar.
+    const checkInToday = checkInForToday(planning.checkIn, todayKey);
+    if (adaptive) {
+      return restrictBlocksToAvailableMinutes(
+        blocksForDate(planning.blocks, todayKey).filter((block) => block.status !== 'completed'),
+        checkInToday?.declaredMinutes ?? null,
+      ).map((block) => block.step);
+    }
+    if (checkInToday?.declaredMinutes === 0) return [];
+    return buildDayPlan({
+      goals,
+      habits,
+      energy: checkInToday?.energy ?? 'normal',
+      availableTime: checkInToday?.availableTime ?? null,
+      now,
+    });
+  }, [goals, habits, now, adaptive, planning.checkIn, planning.blocks, todayKey]);
   const bubble = useSuiContext({ goals, habits, timelineItems, dayPlan, now }, localLoaded);
 
   const openBubble = async () => {
@@ -297,7 +331,8 @@ export const OverviewScreen = () => {
                     }}
                   />
                 ) : null}
-                {dayPlan[0] ? (
+                <PlanningPanel />
+                {dayPlan[0] && !adaptive ? (
                   <ResumeNudge
                     lastCompletedDate={lastCompletedDate}
                     onStart={() => focusStep(dayPlan[0]!)}
@@ -305,17 +340,19 @@ export const OverviewScreen = () => {
                 ) : null}
                 <View style={styles.planShell}>
                   <SuiMist />
-                  <TodayPlanCard
-                    steps={dayPlan}
-                    focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
-                    onFocus={focusStep}
-                    onOpen={openStep}
-                    onCreateGoal={() => navigation.navigate('Goals', { create: true })}
-                    onFreeFocus={() => {
-                      usePomodoroStore.getState().setFocusTarget(null);
-                      navigation.navigate('Pomodoro');
-                    }}
-                  />
+                  {!adaptive ? (
+                    <TodayPlanCard
+                      steps={dayPlan}
+                      focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
+                      onFocus={focusStep}
+                      onOpen={openStep}
+                      onCreateGoal={() => navigation.navigate('Goals', { create: true })}
+                      onFreeFocus={() => {
+                        usePomodoroStore.getState().setFocusTarget(null);
+                        navigation.navigate('Pomodoro');
+                      }}
+                    />
+                  ) : null}
                 </View>
                 <TouchableOpacity
                   style={styles.progressCard}
@@ -473,8 +510,9 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     },
     subtitle: { ...type.bodyMd, color: colors.onSurfaceVariant, marginTop: 2 },
     firstRunCard: {
+      ...elevation.soft,
       backgroundColor: colors.surfaceContainer,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       borderRadius: radius.xl,
       padding: SPACING.lg,
@@ -602,12 +640,13 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     },
     emptyDayText: { ...type.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
     timelineRow: {
+      ...elevation.soft,
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
       padding: SPACING.md,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       gap: SPACING.sm,
       marginBottom: SPACING.sm,

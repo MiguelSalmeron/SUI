@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@/shared/ui/Ionicons';
@@ -12,6 +13,8 @@ import {
 import { ScreenIntro } from '@/shared/ui/ScreenIntro';
 import { SuiDoodle } from '@/shared/ui/SuiDoodle';
 import { PromptModal } from '@/shared/ui/PromptModal';
+import { ActionSheet, type ActionSheetAction } from '@/shared/ui/ActionSheet';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { useProductivityStore } from '@/shared/domain/productivity/public';
 import type { Goal } from '@/shared/types/models';
 import { useI18n } from '@/shared/i18n/i18n';
@@ -58,8 +61,13 @@ export const GoalsScreen = () => {
   const [formVisible, setFormVisible] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [milestoneGoalId, setMilestoneGoalId] = useState<string | null>(null);
+  const listRef = useRef<FlatList<Goal>>(null);
+  const [viewGoalId, setViewGoalId] = useState<string | null>(null);
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
   const [followUpGoalId, setFollowUpGoalId] = useState<string | null>(null);
+  const [actionsGoal, setActionsGoal] = useState<Goal | null>(null);
+  const [removingGoal, setRemovingGoal] = useState<Goal | null>(null);
+  const [missingNotice, setMissingNotice] = useState(false);
   // Retorno a origen (Agenda/Inicio): evita dejar al usuario varado en otra tab.
   const returnToRef = useRef<keyof import('@/shared/navigation/types').MainTabParamList | null>(
     null,
@@ -67,8 +75,7 @@ export const GoalsScreen = () => {
   const closeAndReturn = () => {
     const destination = returnToRef.current;
     returnToRef.current = null;
-    if (destination === 'Overview' || destination === 'Calendar')
-      navigation.navigate(destination);
+    if (destination === 'Overview' || destination === 'Calendar') navigation.navigate(destination);
   };
   const commitments = useAccountabilityStore((state) => state.commitments);
   const followUpGoal = goals.find((goal) => goal.id === followUpGoalId) ?? null;
@@ -94,15 +101,26 @@ export const GoalsScreen = () => {
     navigation.setParams({ editId: undefined, returnTo: undefined });
     if (!goal) {
       // Aviso en vez de silencio: el botón en agenda parecía roto si no pasaba nada.
-      Alert.alert(t('goals.missing'), t('goals.missingBody'), [
-        { text: t('common.close') },
-      ]);
+      setMissingNotice(true);
       returnToRef.current = null;
       return;
     }
+    setMissingNotice(false);
     setEditingGoal(goal);
     setFormVisible(true);
   }, [goals, navigation, t, route.params?.editId, route.params?.returnTo]);
+
+  useEffect(() => {
+    const viewId = route.params?.viewId;
+    if (!viewId) return;
+    const goal = goals.find((item) => item.id === viewId);
+    if (!goal) return;
+    setFilter(goal.completed ? 'completed' : 'active');
+    setExpandedGoalId(viewId);
+    setViewGoalId(viewId);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    navigation.setParams({ viewId: undefined });
+  }, [goals, navigation, route.params?.viewId]);
 
   const activeGoals = useMemo(
     () =>
@@ -110,36 +128,47 @@ export const GoalsScreen = () => {
     [goals],
   );
   const completedGoals = useMemo(() => goals.filter((goal) => goal.completed), [goals]);
-  const visibleGoals = filter === 'active' ? activeGoals : completedGoals;
+  const visibleGoals = useMemo(() => {
+    const filtered = filter === 'active' ? activeGoals : completedGoals;
+    const selected = filtered.find((goal) => goal.id === viewGoalId);
+    return selected ? [selected, ...filtered.filter((goal) => goal.id !== viewGoalId)] : filtered;
+  }, [filter, activeGoals, completedGoals, viewGoalId]);
   const importantCount = activeGoals.filter((goal) => goal.gravity === 'high').length;
 
-  const confirmRemove = (goal: Goal) => {
-    Alert.alert(t('goals.delete'), t('goals.deleteBody', { title: goal.title }), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('goals.remove'),
-        style: 'destructive',
-        onPress: () => {
-          removeGoal(goal.id);
-          void enqueueMirror({ suiId: goal.id, suiType: 'goal', operation: 'delete' });
-        },
-      },
-    ]);
+  const tapHaptic = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
   };
 
-  const openActions = (goal: Goal) => {
-    Alert.alert(goal.title, t('goals.chooseAction'), [
-      {
-        text: goal.completed ? t('goals.reopen') : t('goals.markComplete'),
-        onPress: () => toggleGoal(goal.id),
+  const openActions = (goal: Goal) => setActionsGoal(goal);
+
+  const buildActions = (goal: Goal): ActionSheetAction[] => [
+    {
+      key: 'toggle',
+      label: goal.completed ? t('goals.reopen') : t('goals.markComplete'),
+      icon: goal.completed ? 'refresh-outline' : 'checkmark-circle-outline',
+      onPress: () => {
+        tapHaptic();
+        toggleGoal(goal.id);
       },
-      ...(PRODUCT_CONFIG.accountabilityEnabled
-        ? [{ text: t('accountability.setup.cta'), onPress: () => setFollowUpGoalId(goal.id) }]
-        : []),
-      { text: t('goals.remove'), style: 'destructive', onPress: () => confirmRemove(goal) },
-      { text: t('common.cancel'), style: 'cancel' },
-    ]);
-  };
+    },
+    ...(PRODUCT_CONFIG.accountabilityEnabled
+      ? [
+          {
+            key: 'followUp',
+            label: t('accountability.setup.cta'),
+            icon: 'shield-checkmark-outline' as const,
+            onPress: () => setFollowUpGoalId(goal.id),
+          },
+        ]
+      : []),
+    {
+      key: 'remove',
+      label: t('goals.remove'),
+      icon: 'trash-outline',
+      tone: 'destructive',
+      onPress: () => setRemovingGoal(goal),
+    },
+  ];
 
   const header = (
     <>
@@ -182,7 +211,10 @@ export const GoalsScreen = () => {
             <TouchableOpacity
               key={value}
               style={[styles.filter, selected && styles.filterActive]}
-              onPress={() => setFilter(value)}
+              onPress={() => {
+                setViewGoalId(null);
+                setFilter(value);
+              }}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
             >
@@ -202,6 +234,7 @@ export const GoalsScreen = () => {
   return (
     <View style={styles.screen}>
       <FlatList
+        ref={listRef}
         data={visibleGoals}
         keyExtractor={(goal) => goal.id}
         contentContainerStyle={styles.content}
@@ -334,7 +367,10 @@ export const GoalsScreen = () => {
                     <TouchableOpacity
                       key={milestone.id}
                       style={styles.milestoneRow}
-                      onPress={() => toggleMilestone(goal.id, milestone.id)}
+                      onPress={() => {
+                        tapHaptic();
+                        toggleMilestone(goal.id, milestone.id);
+                      }}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: milestone.completed }}
                     >
@@ -435,12 +471,49 @@ export const GoalsScreen = () => {
           onCancel={() => setFollowUpGoalId(null)}
         />
       ) : null}
+      <ActionSheet
+        visible={actionsGoal !== null}
+        title={actionsGoal?.title ?? ''}
+        subtitle={t('goals.chooseAction')}
+        actions={actionsGoal ? buildActions(actionsGoal) : []}
+        cancelLabel={t('common.cancel')}
+        onClose={() => setActionsGoal(null)}
+      />
+      <ConfirmModal
+        visible={removingGoal !== null}
+        testID="goal-delete-confirm"
+        title={t('goals.delete')}
+        message={t('goals.deleteBody', { title: removingGoal?.title ?? '' })}
+        confirmLabel={t('goals.remove')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onConfirm={() => {
+          if (!removingGoal) return;
+          removeGoal(removingGoal.id);
+          void enqueueMirror({
+            suiId: removingGoal.id,
+            suiType: 'goal',
+            operation: 'delete',
+          });
+          setRemovingGoal(null);
+        }}
+        onCancel={() => setRemovingGoal(null)}
+      />
+      <ActionSheet
+        visible={missingNotice}
+        title={t('goals.missing')}
+        subtitle={t('goals.missingBody')}
+        actions={[]}
+        cancelLabel={t('common.close')}
+        onClose={() => setMissingNotice(false)}
+      />
     </View>
   );
 };
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
-  const { colors, radius, type } = theme;
+  const { colors, radius, type, elevation, scheme } = theme;
+  const floatingBorder = scheme === 'dark' ? StyleSheet.hairlineWidth : 0;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: {
@@ -456,10 +529,11 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: floatingBorder,
       borderColor: colors.outlineVariant,
-      borderRadius: radius.lg,
+      borderRadius: radius.xl,
       paddingVertical: SPACING.md,
+      ...elevation.soft,
     },
     summaryEntry: { flex: 1, flexDirection: 'row', alignItems: 'center' },
     summaryItem: { flex: 1, alignItems: 'center' },
@@ -514,10 +588,11 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     },
     goalCard: {
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: floatingBorder,
       borderColor: colors.outlineVariant,
-      borderRadius: radius.lg,
+      borderRadius: radius.xl,
       padding: SPACING.md,
+      ...elevation.soft,
     },
     cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     priorityPill: {

@@ -1,3 +1,18 @@
+jest.mock('@/features/planning/public', () => ({
+  PlanningPanel: () => null,
+  usePlanningStore: Object.assign(
+    () => ({ loaded: false, profile: { preferences: { enabled: false } } }),
+    {
+      getState: () => ({ loaded: false, owner: null, clearOwner: jest.fn(async () => undefined) }),
+    },
+  ),
+  blocksForDate: () => [],
+  makePlanningContext: jest.fn(),
+  // Doble del check-in del día: por defecto "sin check-in"; el test de
+  // recorte ajusta el retorno para cablear la ventana del plan.
+  checkInForToday: jest.fn(() => null),
+  restrictBlocksToAvailableMinutes: (blocks: unknown[]) => blocks,
+}));
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
@@ -389,5 +404,31 @@ describe('OverviewScreen con plan del día', () => {
       target,
       sessionMinutes: 25,
     });
+  });
+
+  it('el check-in del día recorta el plan; declarar cero minutos lo deja vacío', async () => {
+    const helpers = jest.requireMock('@/features/planning/public') as {
+      checkInForToday: jest.Mock;
+    };
+    helpers.checkInForToday.mockReturnValue({
+      energy: 'low',
+      availableTime: 30,
+      declaredMinutes: 0,
+    });
+
+    let screen = await render(<OverviewScreen />);
+    expect(screen.queryByTestId('today-plan-empty')).not.toBeNull();
+
+    // Con espacio declarado el plan vuelve a caber: 60 minutos con energía
+    // normal (bloques de 25) entregan exactamente dos pasos.
+    helpers.checkInForToday.mockReturnValue({
+      energy: 'normal',
+      availableTime: 60,
+      declaredMinutes: 60,
+    });
+    screen = await render(<OverviewScreen />);
+    expect(screen.getAllByTestId('today-plan-step')).toHaveLength(2);
+
+    helpers.checkInForToday.mockImplementation(() => null);
   });
 });

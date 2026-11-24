@@ -36,6 +36,7 @@ const baseState = () => ({
   notifyOnComplete: false,
   secondsLeft: 1500,
   running: false,
+  paused: false,
   targetEndTime: null,
   dayKey: localDateKey(),
   sessions: 0,

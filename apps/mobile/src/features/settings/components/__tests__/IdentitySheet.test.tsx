@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { IdentitySheet } from '../IdentitySheet';
 import { useIdentityStore, defaultIdentity } from '@/shared/identity/useIdentityStore';
 import {
@@ -105,7 +105,7 @@ test('picker de cuenta anterior no deja preview en cuenta nueva', async () => {
   );
   const screen = await mount();
   await fireEvent.press(screen.getByText('Cambiar foto'));
-  useIdentityStore.getState().switchOwner('b');
+  await act(() => useIdentityStore.getState().switchOwner('b'));
   finish('file:///previous.webp');
   await waitFor(() => expect(screen.queryByText('Usar foto')).toBeNull());
   expect(useIdentityStore.getState().identity.localPhotoUri).toBeUndefined();

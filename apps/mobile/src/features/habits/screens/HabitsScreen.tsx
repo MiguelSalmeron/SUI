@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@/shared/ui/Ionicons';
@@ -11,6 +12,8 @@ import {
 } from '@/shared/theme/theme';
 import { ScreenIntro } from '@/shared/ui/ScreenIntro';
 import { SuiDoodle } from '@/shared/ui/SuiDoodle';
+import { ActionSheet, type ActionSheetAction } from '@/shared/ui/ActionSheet';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import {
   isHabitDueToday,
   localDateKey,
@@ -55,6 +58,9 @@ export const HabitsScreen = () => {
   const [formVisible, setFormVisible] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [followUpHabitId, setFollowUpHabitId] = useState<string | null>(null);
+  const [actionsHabit, setActionsHabit] = useState<Habit | null>(null);
+  const [removingHabit, setRemovingHabit] = useState<Habit | null>(null);
+  const [missingNotice, setMissingNotice] = useState(false);
   // Retorno a origen: evita varar al usuario fuera de Agenda/Inicio.
   const returnToRef = useRef<keyof import('@/shared/navigation/types').MainTabParamList | null>(
     null,
@@ -62,8 +68,7 @@ export const HabitsScreen = () => {
   const closeAndReturn = () => {
     const destination = returnToRef.current;
     returnToRef.current = null;
-    if (destination === 'Overview' || destination === 'Calendar')
-      navigation.navigate(destination);
+    if (destination === 'Overview' || destination === 'Calendar') navigation.navigate(destination);
   };
   const commitments = useAccountabilityStore((state) => state.commitments);
   const followUpHabit = habits.find((habit) => habit.id === followUpHabitId) ?? null;
@@ -89,12 +94,11 @@ export const HabitsScreen = () => {
     navigation.setParams({ editId: undefined, returnTo: undefined });
     if (!habit) {
       // Aviso en vez de silencio: el botón en agenda parecía roto si no pasaba nada.
-      Alert.alert(t('habits.missing'), t('habits.missingBody'), [
-        { text: t('common.close') },
-      ]);
+      setMissingNotice(true);
       returnToRef.current = null;
       return;
     }
+    setMissingNotice(false);
     setEditingHabit(habit);
     setFormVisible(true);
   }, [habits, navigation, t, route.params?.editId, route.params?.returnTo]);
@@ -104,36 +108,46 @@ export const HabitsScreen = () => {
   const progress = todayHabits.length ? Math.round((completedToday / todayHabits.length) * 100) : 0;
   const visibleHabits = filter === 'today' ? todayHabits : habits;
 
-  const confirmRemove = (habit: Habit) => {
-    Alert.alert(t('habits.delete'), t('habits.deleteBody', { title: habit.title }), [
-      { text: t('common.cancel'), style: 'cancel' },
-      {
-        text: t('goals.remove'),
-        style: 'destructive',
-        onPress: () => {
-          removeHabit(habit.id);
-          void enqueueMirror({ suiId: habit.id, suiType: 'habit', operation: 'delete' });
-        },
-      },
-    ]);
+  const tapHaptic = () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
   };
 
-  const openActions = (habit: Habit) => {
+  const openActions = (habit: Habit) => setActionsHabit(habit);
+
+  const buildActions = (habit: Habit): ActionSheetAction[] => {
     const frozen = Boolean(habit.frozenUntil && habit.frozenUntil >= localDateKey());
-    Alert.alert(habit.title, t('habits.chooseAction'), [
+    return [
       ...(!frozen
-        ? [{ text: t('habits.protectStreak'), onPress: () => freezeStreak(habit.id) }]
+        ? [
+            {
+              key: 'freeze',
+              label: t('habits.protectStreak'),
+              icon: 'snow-outline' as const,
+              onPress: () => {
+                tapHaptic();
+                freezeStreak(habit.id);
+              },
+            },
+          ]
         : []),
       ...(PRODUCT_CONFIG.accountabilityEnabled
-        ? [{ text: t('accountability.setup.cta'), onPress: () => setFollowUpHabitId(habit.id) }]
+        ? [
+            {
+              key: 'followUp',
+              label: t('accountability.setup.cta'),
+              icon: 'shield-checkmark-outline' as const,
+              onPress: () => setFollowUpHabitId(habit.id),
+            },
+          ]
         : []),
       {
-        text: t('goals.remove'),
-        style: 'destructive' as const,
-        onPress: () => confirmRemove(habit),
+        key: 'remove',
+        label: t('goals.remove'),
+        icon: 'trash-outline',
+        tone: 'destructive',
+        onPress: () => setRemovingHabit(habit),
       },
-      { text: t('common.cancel'), style: 'cancel' as const },
-    ]);
+    ];
   };
 
   const header = (
@@ -230,7 +244,10 @@ export const HabitsScreen = () => {
             <View style={styles.habitCard}>
               <TouchableOpacity
                 style={[styles.checkButton, habit.completed && styles.checkButtonDone]}
-                onPress={() => toggleHabit(habit.id)}
+                onPress={() => {
+                  tapHaptic();
+                  toggleHabit(habit.id);
+                }}
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: habit.completed }}
                 accessibilityLabel={habit.title}
@@ -353,12 +370,49 @@ export const HabitsScreen = () => {
           onCancel={() => setFollowUpHabitId(null)}
         />
       ) : null}
+      <ActionSheet
+        visible={actionsHabit !== null}
+        title={actionsHabit?.title ?? ''}
+        subtitle={t('habits.chooseAction')}
+        actions={actionsHabit ? buildActions(actionsHabit) : []}
+        cancelLabel={t('common.cancel')}
+        onClose={() => setActionsHabit(null)}
+      />
+      <ConfirmModal
+        visible={removingHabit !== null}
+        testID="habit-delete-confirm"
+        title={t('habits.delete')}
+        message={t('habits.deleteBody', { title: removingHabit?.title ?? '' })}
+        confirmLabel={t('goals.remove')}
+        cancelLabel={t('common.cancel')}
+        destructive
+        onConfirm={() => {
+          if (!removingHabit) return;
+          removeHabit(removingHabit.id);
+          void enqueueMirror({
+            suiId: removingHabit.id,
+            suiType: 'habit',
+            operation: 'delete',
+          });
+          setRemovingHabit(null);
+        }}
+        onCancel={() => setRemovingHabit(null)}
+      />
+      <ActionSheet
+        visible={missingNotice}
+        title={t('habits.missing')}
+        subtitle={t('habits.missingBody')}
+        actions={[]}
+        cancelLabel={t('common.close')}
+        onClose={() => setMissingNotice(false)}
+      />
     </View>
   );
 };
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
-  const { colors, radius, type } = theme;
+  const { colors, radius, type, elevation, scheme } = theme;
+  const floatingBorder = scheme === 'dark' ? StyleSheet.hairlineWidth : 0;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: {
@@ -375,6 +429,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       borderRadius: radius.xl,
       padding: SPACING.lg,
       marginBottom: SPACING.sm,
+      ...elevation.soft,
     },
     todayTopRow: {
       flexDirection: 'row',
@@ -386,14 +441,14 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     todayLabel: { ...type.titleMd, color: colors.onSecondaryContainer },
     todayCount: { ...type.bodySm, color: colors.onSecondaryContainer, opacity: 0.75, marginTop: 1 },
     percentCircle: {
-      width: 52,
-      height: 52,
-      borderRadius: 26,
+      width: 64,
+      height: 64,
+      borderRadius: 32,
       backgroundColor: colors.surface,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    percentText: { ...type.labelLg, color: colors.secondary },
+    percentText: { ...type.brandDisplaySm, color: colors.secondary },
     progressTrack: {
       height: 8,
       borderRadius: radius.full,
@@ -468,10 +523,11 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       alignItems: 'center',
       gap: SPACING.md,
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: floatingBorder,
       borderColor: colors.outlineVariant,
-      borderRadius: radius.lg,
+      borderRadius: radius.xl,
       padding: SPACING.md,
+      ...elevation.soft,
     },
     checkButton: {
       width: 44,

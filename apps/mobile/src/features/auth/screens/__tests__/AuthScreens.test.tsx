@@ -36,6 +36,7 @@ jest.mock('@/features/onboarding/public', () => ({
 jest.mock('@/shared/domain/productivity/public', () => ({
   useProductivityStore: { getState: () => ({ reloadState: mockReload }) },
   hasMeaningfulProductivityData: () => false,
+  hasLocalProductivityData: async () => false,
   migrateLocalGuestToUser: jest.fn(),
 }));
 jest.mock('@/features/accountability/public', () => ({

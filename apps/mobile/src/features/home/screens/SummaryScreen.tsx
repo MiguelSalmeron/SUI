@@ -5,6 +5,7 @@ import {
   AppTheme,
   ColorScheme,
   SCREEN_CONTENT_BOTTOM_PADDING,
+  SCREEN_MAX_CONTENT_WIDTH,
   SPACING,
   useAppTheme,
 } from '@/shared/theme/theme';
@@ -165,13 +166,14 @@ const StatBox = ({ icon, label, value, colors, styles }: StatBoxProps) => (
   </View>
 );
 
-const createStatStyles = ({ type }: AppTheme) =>
+const createStatStyles = ({ type, radius, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     box: {
+      ...elevation.soft,
       width: '47%',
-      borderRadius: 16,
+      borderRadius: radius.lg,
       padding: SPACING.md,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       alignItems: 'center',
       gap: 4,
     },
@@ -184,21 +186,25 @@ const createStatStyles = ({ type }: AppTheme) =>
     },
   });
 
-const createStyles = ({ colors, type }: AppTheme) =>
+const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     content: {
+      width: '100%',
+      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      alignSelf: 'center',
       padding: SPACING.lg,
       paddingBottom: SCREEN_CONTENT_BOTTOM_PADDING,
     },
     insightCard: {
+      ...elevation.soft,
       backgroundColor: colors.surface,
-      borderRadius: 16,
+      borderRadius: radius.xl,
       padding: SPACING.md,
       flexDirection: 'row',
       alignItems: 'center',
       gap: SPACING.sm,
       marginBottom: SPACING.md,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
     },
     insightIcon: {
@@ -221,8 +227,11 @@ const createStyles = ({ colors, type }: AppTheme) =>
       marginBottom: SPACING.md,
     },
     todayCard: {
+      ...elevation.soft,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
+      borderColor: colors.outlineVariant,
       backgroundColor: colors.primaryContainer,
-      borderRadius: 16,
+      borderRadius: radius.xl,
       padding: SPACING.lg,
       marginBottom: SPACING.md,
     },
@@ -244,7 +253,7 @@ const createStyles = ({ colors, type }: AppTheme) =>
       flex: 1,
     },
     todayRate: {
-      ...type.headlineLg,
+      ...type.brandDisplaySm,
       color: colors.primary,
     },
   });

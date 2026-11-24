@@ -216,7 +216,7 @@ it('carga sin uid, recarga al llegar uid y conserva la siembra tras persistir y 
   expect(seed).toHaveBeenCalledTimes(1);
 });
 
-it('el guardado encolado conserva la siembra sin depender de await saveState()', async () => {
+it('el guardado encolado espera su escritura y conserva la siembra', async () => {
   setAuthUser('usuario');
   useProductivityStore.setState({ stateLoaded: false });
   await useProductivityStore.getState().loadState();
@@ -228,7 +228,13 @@ it('el guardado encolado conserva la siembra sin depender de await saveState()',
   await renderHook(() => useDeferredStarterSeed('usuario'));
   expect(seed).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledTimes(2);
-  await save.mock.results[1].value;
+  const queuedSave = save.mock.results[1].value;
+  let settled = false;
+  void queuedSave.then(() => {
+    settled = true;
+  });
+  await Promise.resolve();
+  expect(settled).toBe(false);
   expect(JSON.parse((await AsyncStorage.getItem(userStorageKey))!).data.goals).toEqual([]);
   expect(queued.value).toBe('');
   const { goals, habits } = useProductivityStore.getState();
@@ -242,7 +248,7 @@ it('el guardado encolado conserva la siembra sin depender de await saveState()',
   await act(async () => {
     queued.release.resolve();
     await queued.finished.promise;
-    await save.mock.results[2].value;
+    await queuedSave;
     await useProductivityStore.getState().reloadState();
   });
   expect(useProductivityStore.getState()).toMatchObject({ goals, habits });

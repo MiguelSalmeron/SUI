@@ -25,10 +25,14 @@ const baseline = () => ({
   notifyOnComplete: false,
   secondsLeft: DEFAULT_POMODORO_MINUTES * 60,
   running: false,
+  paused: false,
   targetEndTime: null as number | null,
   dayKey: localDateKey(),
   sessions: 0,
+  totalSessions: 0,
   focusMinutes: 0,
+  sessionId: null as string | null,
+  sessionOwner: null as string | null,
   focusTarget: null as FocusTarget | null,
   history: [] as { dayKey: string; sessions: number; minutes: number }[],
 });
@@ -146,7 +150,23 @@ describe('usePomodoroStore', () => {
     expect(state.sessions).toBe(1);
   });
 
-  it('persiste preferencias y estado de sesión (sin segundos en memoria)', async () => {
+  it('cuenta las sesiones de por vida aunque cambie el día', () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-09-05T10:00:00.000Z'));
+    usePomodoroStore.getState().start();
+    usePomodoroStore.getState().completeSession();
+    expect(usePomodoroStore.getState().totalSessions).toBe(1);
+
+    jest.setSystemTime(new Date('2026-09-06T10:00:00.000Z'));
+    usePomodoroStore.getState().start();
+    usePomodoroStore.getState().completeSession();
+
+    const state = usePomodoroStore.getState();
+    expect(state.totalSessions).toBe(2);
+    expect(state.sessions).toBe(1);
+  });
+
+  it('persiste preferencias y tiempo para recuperar pausa', async () => {
     usePomodoroStore.getState().setMinutes(40);
     usePomodoroStore.getState().setNotifyOnComplete(true);
     usePomodoroStore.getState().start();
@@ -160,8 +180,8 @@ describe('usePomodoroStore', () => {
     expect(payload.state.notifyOnComplete).toBe(true);
     expect(payload.state.running).toBe(true);
     expect(typeof payload.state.targetEndTime).toBe('number');
-    // secondsLeft es sólo memoria y nunca se persiste.
-    expect(payload.state.secondsLeft).toBeUndefined();
+    expect(payload.state.secondsLeft).toBe(2400);
+    expect(payload.state.paused).toBe(false);
   });
 
   it('fija y limpia el objetivo sin tocar la sesión', () => {
@@ -499,4 +519,23 @@ describe('usePomodoroStore', () => {
     expect(state.sessionMinutes).toBeNull();
     expect(state.secondsLeft).toBe(2400);
   });
+});
+
+it('pausa inmediata protege sesión y conserva duración/segundos después de reiniciar', () => {
+  usePomodoroStore.getState().reset();
+  usePomodoroStore.getState().setFocusTarget({ kind: 'habit', habitId: 'previo' }, 10);
+  usePomodoroStore.getState().start();
+  usePomodoroStore.getState().pause();
+  const paused = usePomodoroStore.getState();
+  paused.setFocusTarget({ kind: 'habit', habitId: 'nuevo' }, 5);
+  expect(usePomodoroStore.getState().focusTarget).toEqual({ kind: 'habit', habitId: 'previo' });
+  const merge = usePomodoroStore.persist.getOptions().merge!;
+  const restored = merge({ ...paused, secondsLeft: 321 }, usePomodoroStore.getState());
+  expect(restored).toMatchObject({
+    paused: true,
+    running: false,
+    secondsLeft: 321,
+    sessionMinutes: 10,
+  });
+  restored.reset();
 });

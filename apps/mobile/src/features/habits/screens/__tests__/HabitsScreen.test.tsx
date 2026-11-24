@@ -1,5 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import type { Habit } from '@/shared/types/models';
 
 const mockNavigation = { setParams: jest.fn(), navigate: jest.fn() };
@@ -33,9 +32,10 @@ jest.mock('@/shared/domain/productivity/public', () => ({
   localDateKey: () => '2026-09-01',
   useProductivityStore: (selector: (state: typeof mockState) => unknown) => selector(mockState),
 }));
-jest.mock('@/shared/i18n/i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
-}));
+jest.mock('@/shared/i18n/i18n', () => {
+  const t = (key: string) => key;
+  return { useI18n: () => ({ t }) };
+});
 jest.mock('@/shared/theme/theme', () => {
   const colors = new Proxy({}, { get: () => '#000' });
   const radius = new Proxy({}, { get: () => 8 });
@@ -44,7 +44,25 @@ jest.mock('@/shared/theme/theme', () => {
     SCREEN_CONTENT_BOTTOM_PADDING: 80,
     SCREEN_MAX_CONTENT_WIDTH: 560,
     SPACING: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
-    useAppTheme: () => ({ colors, radius, type }),
+    MD3_RADIUS: new Proxy({}, { get: () => 8 }),
+    createSurface: () => ({
+      backgroundColor: '#000',
+      borderColor: '#000',
+      borderWidth: 0,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 0 },
+      shadowOpacity: 0,
+      shadowRadius: 0,
+      elevation: 0,
+    }),
+    useAppTheme: () => ({
+      colors,
+      radius,
+      type,
+      elevation: { soft: {} },
+      scheme: 'light',
+      stateLayer: { pressed: 0.1, hover: 0.08 },
+    }),
   };
 });
 jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
@@ -132,7 +150,6 @@ describe('HabitsScreen', () => {
   });
 
   it('limpia retorno si editId no existe', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockRouteParams = { editId: 'habit-fantasma', returnTo: 'Calendar' };
     const screen = await render(<HabitsScreen />);
     await waitFor(() =>
@@ -143,11 +160,33 @@ describe('HabitsScreen', () => {
     );
     expect(screen.queryByTestId('habit-form')).toBeNull();
     expect(mockNavigation.navigate).not.toHaveBeenCalledWith('Calendar');
-    expect(alertSpy).toHaveBeenCalledWith(
-      'habits.missing',
-      'habits.missingBody',
-      expect.anything(),
-    );
-    alertSpy.mockRestore();
+    expect(screen.getByText('habits.missing')).toBeTruthy();
+    expect(screen.getByText('habits.missingBody')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'common.close' }));
+  });
+
+  it('abre el menú de acciones y protege la racha', async () => {
+    const screen = await render(<HabitsScreen />);
+    fireEvent.press(screen.getAllByRole('button', { name: 'habits.actionsLabel' })[0]);
+
+    await waitFor(() => expect(screen.getByText('habits.chooseAction')).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'habits.protectStreak' }));
+
+    expect(mockState.freezeStreak).toHaveBeenCalledWith('habit-0');
+  });
+
+  it('pide confirmación antes de eliminar un hábito', async () => {
+    const screen = await render(<HabitsScreen />);
+    fireEvent.press(screen.getAllByRole('button', { name: 'habits.actionsLabel' })[0]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'goals.remove' })).toBeTruthy());
+    fireEvent.press(screen.getByRole('button', { name: 'goals.remove' }));
+
+    await waitFor(() => expect(screen.getByTestId('habit-delete-confirm')).toBeTruthy());
+    const confirm = within(screen.getByTestId('habit-delete-confirm'));
+    expect(confirm.getByText('habits.delete')).toBeTruthy();
+    expect(mockState.removeHabit).not.toHaveBeenCalled();
+
+    fireEvent.press(confirm.getByRole('button', { name: 'goals.remove' }));
+    expect(mockState.removeHabit).toHaveBeenCalledWith('habit-0');
   });
 });

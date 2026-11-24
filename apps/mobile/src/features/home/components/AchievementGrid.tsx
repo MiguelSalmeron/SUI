@@ -103,7 +103,7 @@ export const AchievementGrid = ({ achievements, compact = false }: Props) => {
   );
 };
 
-const createStyles = ({ colors, type }: AppTheme, compact: boolean) =>
+const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme, compact: boolean) =>
   StyleSheet.create({
     section: {
       marginBottom: SPACING.md,
@@ -122,12 +122,14 @@ const createStyles = ({ colors, type }: AppTheme, compact: boolean) =>
       gap: SPACING.sm,
     },
     badge: {
+      ...elevation.soft,
       width: compact ? '30%' : '47%',
-      borderRadius: 18,
+      borderRadius: radius.lg,
       padding: SPACING.md,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
     },
     badgeUnlocked: {
+      borderWidth: 1,
       backgroundColor: colors.primaryContainer,
       borderColor: colors.primary,
     },
@@ -172,13 +174,14 @@ const createStyles = ({ colors, type }: AppTheme, compact: boolean) =>
       paddingRight: SPACING.md,
     },
     compactBadge: {
+      ...elevation.soft,
       alignItems: 'center',
       backgroundColor: colors.primaryContainer,
-      borderRadius: 16,
+      borderRadius: radius.lg,
       padding: SPACING.sm,
       paddingHorizontal: SPACING.md,
-      borderWidth: 1,
       borderColor: colors.primary,
+      borderWidth: 1,
       minWidth: 90,
     },
     compactIcon: {

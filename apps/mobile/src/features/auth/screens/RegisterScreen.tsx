@@ -13,6 +13,7 @@ import { SPACING, type AppTheme, useAppTheme } from '@/shared/theme/theme';
 import { useI18n } from '@/shared/i18n/i18n';
 import { useIntroStore } from '@/features/onboarding/public';
 import {
+  hasLocalProductivityData,
   hasMeaningfulProductivityData,
   migrateLocalGuestToUser,
   useProductivityStore,
@@ -52,13 +53,21 @@ export const RegisterScreen = ({ navigation }: Props) => {
         useIntroStore.getState().setPreviousAnonymousUid(previousAnonymousUid);
       }
       const localState = useProductivityStore.getState();
-      const hasLocalData = hasMeaningfulProductivityData(localState);
+      // Igual que en el login: el store en memoria no alcanza para saber si
+      // hay metas guardadas en un arranque en frío.
+      const hasLocalData =
+        hasMeaningfulProductivityData({
+          ...localState,
+          streakCount: localState.streak,
+        }) || (await hasLocalProductivityData(previousAnonymousUid));
       const current = auth.currentUser;
       if (current?.uid) {
         await migrateAccountabilityGuestToUser(current.uid, previousAnonymousUid);
         await migrateEngagementGuestToUser(current.uid, previousAnonymousUid);
       }
-      if (linked && current?.uid) {
+      // También cubre el fallback de Google: la cuenta existente inicia sesión
+      // con otro UID y hay que llevarle los datos del invitado.
+      if (current?.uid && (linked || previousAnonymousUid?.trim())) {
         await migrateLocalGuestToUser(current.uid, previousAnonymousUid);
       }
       if (hasLocalData && !linked) {

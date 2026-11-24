@@ -13,6 +13,7 @@ import { SPACING, type AppTheme, useAppTheme } from '@/shared/theme/theme';
 import { useI18n } from '@/shared/i18n/i18n';
 import { useIntroStore } from '@/features/onboarding/public';
 import {
+  hasLocalProductivityData,
   hasMeaningfulProductivityData,
   migrateLocalGuestToUser,
   useProductivityStore,
@@ -52,13 +53,24 @@ export const LoginScreen = ({ navigation }: Props) => {
         useIntroStore.getState().setPreviousAnonymousUid(previousAnonymousUid);
       }
       const localState = useProductivityStore.getState();
-      const hasLocalData = hasMeaningfulProductivityData(localState);
+      // El estado en memoria puede estar vacío en un arranque en frío aunque
+      // las metas sigan en disco. Se consultan las dos fuentes antes de decidir
+      // si hay que abrir la pantalla de merge.
+      const hasLocalData =
+        hasMeaningfulProductivityData({
+          ...localState,
+          streakCount: localState.streak,
+        }) || (await hasLocalProductivityData(previousAnonymousUid));
       const current = auth.currentUser;
       if (current?.uid) {
         await migrateAccountabilityGuestToUser(current.uid, previousAnonymousUid);
         await migrateEngagementGuestToUser(current.uid, previousAnonymousUid);
       }
-      if (linked && current?.uid) {
+      // El fallback de Google (`credential-already-in-use`) devuelve
+      // `linked:false` pero deja el UID anónimo en `previousAnonymousUid`. La
+      // migración tiene que correr igual o las metas del invitado quedan
+      // huérfanas bajo la clave vieja.
+      if (current?.uid && (linked || previousAnonymousUid?.trim())) {
         await migrateLocalGuestToUser(current.uid, previousAnonymousUid);
       }
       if (provider === 'password' && current && !current.emailVerified) {

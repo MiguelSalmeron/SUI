@@ -1,3 +1,4 @@
+import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useEffect, useMemo, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
@@ -11,18 +12,26 @@ type Props = {
 
 export const LevelCard = ({ totalXp }: Props) => {
   const theme = useAppTheme();
+  const reduceMotion = useReduceMotion();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { t } = useI18n();
   const level = useMemo(() => calculateLevel(totalXp), [totalXp]);
   const anim = useRef(new Animated.Value(level.progress)).current;
 
   useEffect(() => {
-    Animated.timing(anim, {
+    anim.stopAnimation();
+    if (reduceMotion !== false) {
+      anim.setValue(level.progress);
+      return;
+    }
+    const animation = Animated.timing(anim, {
       toValue: level.progress,
       duration: 500,
       useNativeDriver: false,
-    }).start();
-  }, [level.progress, anim]);
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [level.progress, anim, reduceMotion]);
 
   const width = anim.interpolate({
     inputRange: [0, 1],
@@ -52,13 +61,14 @@ export const LevelCard = ({ totalXp }: Props) => {
   );
 };
 
-const createStyles = ({ colors, type }: AppTheme) =>
+const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     card: {
+      ...elevation.soft,
       backgroundColor: colors.surface,
-      borderRadius: 18,
+      borderRadius: radius.xl,
       padding: SPACING.md,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       marginBottom: SPACING.sm,
     },

@@ -67,6 +67,9 @@ jest.mock('@/shared/infrastructure/firebase/firebase', () => ({
 }));
 
 jest.mock('@/shared/domain/productivity/public', () => ({
+  // La pantalla decide el tablero de cuenta con este helper; acá basta un
+  // valor estable porque los casos no prueban la matriz de acceso al sync.
+  canSyncProductivity: () => true,
   clearLocalProductivity: (uid?: string | null) => mockClearLocalProductivity(uid),
   useProductivityStore: () => ({
     goals: [{ id: 'g1' }],

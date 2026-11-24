@@ -31,8 +31,6 @@ export const useDeferredStarterSeed = (uid: string | null) => {
 
     attempted.current = true;
     productivity.seedStarterData(intro.userIntention, t);
-    // Con un guardado en curso, saveState encola otro y retorna de inmediato:
-    // usamos void porque await tampoco garantiza que ya esté persistido.
     void productivity.saveState();
   }, [uid, stateLoaded, introComplete, userIntention, starterSeededAt, t]);
 };

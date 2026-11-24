@@ -27,6 +27,7 @@ import { SuiMark } from '@/shared/ui/SuiMark';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import type { MainTabParamList, RootStackNavigationProp } from '@/shared/navigation/types';
 import { ASSISTANT_INSERT_INDEX, MAIN_TAB_ITEMS } from './mainTabs';
+import { useForegroundSync } from './useForegroundSync';
 import { CalendarScreen } from '@/features/calendar/public';
 import { GoalsScreen } from '@/features/goals/public';
 import { HabitsScreen } from '@/features/habits/public';
@@ -377,6 +378,8 @@ export const TabNavigator = () => {
   useEffect(() => {
     handleAuthUserChanged(user?.uid ?? null);
   }, [user?.uid, handleAuthUserChanged]);
+
+  useForegroundSync();
 
   // Va después del efecto de handleAuthUserChanged: la recarga por uid debe empezar antes de evaluar la siembra.
   useDeferredStarterSeed(user?.uid ?? null);

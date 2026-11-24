@@ -8,6 +8,9 @@ import {
 } from '../services/notifications';
 import { usePomodoroStore } from '../store/usePomodoroStore';
 
+/** Hito del embudo: el usuario completó su quinta sesión de foco. */
+const FIFTH_SESSION_MILESTONE = 5;
+
 /**
  * Motor del temporizador Pomodoro.
  *
@@ -33,10 +36,18 @@ export const usePomodoroEngine = (onSessionComplete?: () => void) => {
     const state = usePomodoroStore.getState();
     // Guarda idempotente: una sola transición por sesión.
     if (!state.running || !state.targetEndTime) return;
+    const previousTotalSessions = state.totalSessions ?? 0;
     state.completeSession();
+    const totalSessions = usePomodoroStore.getState().totalSessions;
     void cancelPomodoroCompleteNotification();
     celebrate({ kind: 'pomodoro' });
     recordTelemetry('pomodoro.completed');
+    if (
+      previousTotalSessions < FIFTH_SESSION_MILESTONE &&
+      totalSessions >= FIFTH_SESSION_MILESTONE
+    ) {
+      recordTelemetry('funnel.fifth_focus_session', { completedSessions: totalSessions });
+    }
     onCompleteRef.current?.();
   }, [celebrate]);
 

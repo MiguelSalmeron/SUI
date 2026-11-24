@@ -65,13 +65,14 @@ export const WeeklyChart = ({ data }: Props) => {
   );
 };
 
-const createStyles = ({ colors, type }: AppTheme) =>
+const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     card: {
+      ...elevation.soft,
       backgroundColor: colors.surfaceContainer,
-      borderRadius: 16,
+      borderRadius: radius.xl,
       padding: SPACING.lg,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       marginBottom: SPACING.md,
     },

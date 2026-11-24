@@ -28,7 +28,11 @@ import {
 import { clearGoogleEventsCache } from '@/features/calendar/public';
 import { useIntroStore } from '@/features/onboarding/public';
 import { auth } from '@/shared/infrastructure/firebase/firebase';
-import { clearLocalProductivity, useProductivityStore } from '@/shared/domain/productivity/public';
+import {
+  canSyncProductivity,
+  clearLocalProductivity,
+  useProductivityStore,
+} from '@/shared/domain/productivity/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
 import { reportError } from '@/shared/observability/telemetry';
 import {
@@ -164,11 +168,7 @@ export const SettingsScreen = ({ navigation }: Props) => {
     user?.providerData.some((item) => item.providerId === 'password'),
   );
   const cloudActive = Boolean(
-    accountMode === 'registered' &&
-    syncEnabled &&
-    user &&
-    !user.isAnonymous &&
-    (!passwordAccount || user.emailVerified),
+    accountMode === 'registered' && canSyncProductivity(user, { syncEnabled, accountMode }),
   );
 
   const notificationMessage = (result: NotificationEnableResult) =>

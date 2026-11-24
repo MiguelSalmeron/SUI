@@ -154,7 +154,7 @@ describe('ConnectionsScreen con lista de conectores', () => {
     const screen = await render(<ConnectionsScreen {...props} />);
     expect(screen.queryByLabelText('settings.mirrorGoals')).toBeNull();
     expect(screen.queryByLabelText('settings.mirrorHabits')).toBeNull();
-    fireEvent.press(screen.getAllByLabelText('connections.connect')[0]);
+    await fireEvent.press(screen.getAllByLabelText('connections.connect')[0]);
     expect(calendar.connect).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('connections.mirrorPending')).toBeNull();
   });
@@ -164,20 +164,20 @@ describe('ConnectionsScreen con lista de conectores', () => {
     const screen = await render(<ConnectionsScreen {...props} />);
     expect(screen.getByText('connections.reauthHint')).toBeTruthy();
     expect(screen.queryByLabelText('settings.mirrorGoals')).toBeNull();
-    fireEvent.press(screen.getAllByLabelText('connections.reconnect')[0]);
+    await fireEvent.press(screen.getAllByLabelText('connections.reconnect')[0]);
     expect(calendar.connect).toHaveBeenCalledTimes(1);
     expect(calendar.sync).not.toHaveBeenCalled();
   });
 
   it('cada provider conecta y desconecta por su cuenta', async () => {
     const screen = await render(<ConnectionsScreen {...props} />);
-    fireEvent.press(screen.getAllByLabelText('connections.sync')[0]);
+    await fireEvent.press(screen.getAllByLabelText('connections.sync')[0]);
     expect(calendar.sync).toHaveBeenCalledTimes(1);
     expect(tasks.sync).not.toHaveBeenCalled();
 
     // El botón de desconectar no tiene label (igual que antes del refactor):
     // se ubica por su texto, en orden de tarjeta.
-    fireEvent.press(screen.getAllByText('connections.disconnect')[1]);
+    await fireEvent.press(screen.getAllByText('connections.disconnect')[1]);
     expect(tasks.disconnect).toHaveBeenCalledTimes(1);
     expect(calendar.disconnect).not.toHaveBeenCalled();
   });

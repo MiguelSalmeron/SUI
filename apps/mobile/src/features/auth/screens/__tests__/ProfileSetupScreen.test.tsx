@@ -4,7 +4,12 @@ import { ProfileSetupScreen } from '../ProfileSetupScreen';
 import { AuthContext } from '../../context/AuthContext';
 import { defaultIdentity, useIdentityStore } from '@/shared/identity/useIdentityStore';
 import { syncIdentity } from '@/shared/identity/identitySync';
-import { saveLocalPhoto, pickPhoto } from '@/shared/infrastructure/profile/localPhoto';
+import {
+  saveLocalPhoto,
+  pickPhoto,
+  removeLocalPhoto,
+  removePhotoPreview,
+} from '@/shared/infrastructure/profile/localPhoto';
 
 const navigation = { reset: jest.fn() };
 
@@ -131,4 +136,47 @@ test('foto local previa se conserva al registrarse', async () => {
     avatarSource: 'photo',
     pending: true,
   });
+});
+
+test('cancelar selección no guarda ni sincroniza', async () => {
+  jest.mocked(pickPhoto).mockResolvedValueOnce(null);
+  const screen = await mount();
+  await fireEvent.press(screen.getByText('Cambiar foto'));
+  expect(saveLocalPhoto).not.toHaveBeenCalled();
+  expect(syncIdentity).not.toHaveBeenCalled();
+  expect(removePhotoPreview).not.toHaveBeenCalled();
+  expect(useIdentityStore.getState().identity).toEqual(defaultIdentity());
+});
+
+test('fallo de copia conserva foto anterior sin borrar preview ni sincronizar', async () => {
+  const previous = {
+    ...defaultIdentity(),
+    avatarSource: 'photo' as const,
+    localPhotoUri: 'file:///previous.webp',
+  };
+  useIdentityStore.setState({ owner: 'u1', identity: previous, identities: { u1: previous } });
+  jest.mocked(pickPhoto).mockResolvedValueOnce('file:///preview.webp');
+  jest.mocked(saveLocalPhoto).mockRejectedValueOnce(new Error('disk-full'));
+  const screen = await mount();
+  await fireEvent.press(screen.getByText('Cambiar foto'));
+  await waitFor(() => expect(screen.getByText(/No se pudo.*foto/)).toBeTruthy());
+  expect(useIdentityStore.getState().identity).toEqual(previous);
+  expect(removeLocalPhoto).not.toHaveBeenCalled();
+  expect(removePhotoPreview).not.toHaveBeenCalled();
+  expect(syncIdentity).not.toHaveBeenCalled();
+});
+
+test('identidad existente de cuenta prevalece sobre foto local', async () => {
+  const current = { ...defaultIdentity(), accentColor: 'green' as const };
+  useIdentityStore.setState({
+    owner: 'local',
+    identity: defaultIdentity(),
+    identities: {
+      local: { ...defaultIdentity(), localPhotoUri: 'file:///local.webp', pending: true },
+      u1: current,
+    },
+  });
+  await mount();
+  expect(useIdentityStore.getState().owner).toBe('u1');
+  expect(useIdentityStore.getState().identity).toEqual(current);
 });

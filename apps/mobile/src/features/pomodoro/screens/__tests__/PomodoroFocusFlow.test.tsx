@@ -76,6 +76,7 @@ const pomodoroBase = () => ({
   notifyOnComplete: false,
   secondsLeft: 1500,
   running: false,
+  paused: false,
   targetEndTime: null as number | null,
   dayKey: localDateKey(),
   sessions: 0,
