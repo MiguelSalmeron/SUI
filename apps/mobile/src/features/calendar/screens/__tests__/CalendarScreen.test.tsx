@@ -1,3 +1,14 @@
+jest.mock('@/features/planning/public', () => ({
+  PlanningPanel: () => null,
+  usePlanningStore: Object.assign(
+    () => ({ loaded: false, profile: { preferences: { enabled: false } } }),
+    {
+      getState: () => ({ loaded: false, owner: null, clearOwner: jest.fn(async () => undefined) }),
+    },
+  ),
+  blocksForDate: () => [],
+  makePlanningContext: jest.fn(),
+}));
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 // Acá se prueba lo que el jurado ve: agenda liviana, ancla y fantasma.
@@ -84,6 +95,7 @@ jest.mock('@/shared/theme/theme', () => {
     SCREEN_MAX_CONTENT_WIDTH: 560,
     SPACING: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
     useAppTheme: () => ({
+      ...jest.requireActual('@/shared/theme/appTheme').lightTheme,
       colors,
       radius,
       type,

@@ -17,3 +17,5 @@ export {
 // de arquitectura sólo permite cruzar features por `public`.
 export { ConnectionApiError } from './services/googleConnectionApi';
 export { androidReverseRedirectUri } from './services/calendarAuth';
+
+export { GoogleCalendarProvider } from './components/GoogleCalendarProvider';

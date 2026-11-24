@@ -85,4 +85,19 @@ describe('caché de eventos por cuenta', () => {
       lastSyncedAt: null,
     });
   });
+
+  it('intervalo inválido descarta snapshot completo y frescura', async () => {
+    mockedStorage.getItem.mockResolvedValue(
+      JSON.stringify({
+        events: [event('ok'), { ...event('bad'), endAt: 'fecha inválida' }],
+        lastSyncedAt: Date.now(),
+        ownerUid: 'uid-A',
+      }),
+    );
+    await expect(loadGoogleCalendarCache()).resolves.toEqual({
+      events: [],
+      lastSyncedAt: null,
+      ownerUid: 'uid-A',
+    });
+  });
 });

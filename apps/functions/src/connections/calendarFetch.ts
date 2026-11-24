@@ -12,6 +12,7 @@ export const SYNC_WINDOW_DAYS_FUTURE = 31;
 export type GoogleApiEvent = {
   id?: string;
   status?: string;
+  transparency?: 'opaque' | 'transparent';
   summary?: string;
   location?: string;
   start?: { date?: string; dateTime?: string; timeZone?: string };
@@ -27,6 +28,7 @@ export type NormalizedEvent = {
   startAt: string;
   endAt: string;
   allDay: boolean;
+  transparency?: 'opaque' | 'transparent';
   timeZone?: string;
   location?: string;
   type: 'event';
@@ -45,13 +47,12 @@ export const normalizeEvent = (event: GoogleApiEvent): NormalizedEvent | null =>
   const allDay = Boolean(event.start.date && !event.start.dateTime);
   // Google devuelve `end.date` exclusivo en eventos all-day; el cliente Sui
   // compara `date === dateKey`, así que el último día cuenta restando uno.
-  const endRef = allDay && event.end?.date ? decrementDate(event.end.date) : event.end?.dateTime ?? event.end?.date;
+  const endRef =
+    allDay && event.end?.date
+      ? decrementDate(event.end.date)
+      : (event.end?.dateTime ?? event.end?.date);
   const startAt = event.start.dateTime ?? `${event.start.date}T00:00:00`;
-  const endAt = endRef
-    ? allDay && event.end?.date
-      ? `${endRef}T00:00:00`
-      : endRef
-    : startAt;
+  const endAt = endRef ? (allDay && event.end?.date ? `${endRef}T00:00:00` : endRef) : startAt;
   const date = event.start.date ?? startAt.slice(0, 10);
   const time = allDay ? undefined : startAt.slice(11, 16);
   return {
@@ -63,6 +64,7 @@ export const normalizeEvent = (event: GoogleApiEvent): NormalizedEvent | null =>
     startAt,
     endAt,
     allDay,
+    ...(event.transparency ? { transparency: event.transparency } : {}),
     timeZone: event.start.timeZone,
     location: event.location?.trim() || undefined,
     type: 'event',
@@ -125,5 +127,6 @@ export const fetchCalendarEvents = async (
     pageToken = body.nextPageToken ?? '';
     if (!pageToken) break;
   }
+  if (pageToken) throw new CalendarFetchError('calendar_fetch_failed');
   return events.sort((a, b) => a.startAt.localeCompare(b.startAt));
 };

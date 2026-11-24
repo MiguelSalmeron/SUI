@@ -1,3 +1,5 @@
+import { GoogleCalendarProvider } from '@/features/calendar/public';
+import { usePlanningRuntime } from '@/features/planning/public';
 import { useIdentitySession } from '@/shared/identity/useIdentitySession';
 import { StatusBar } from 'expo-status-bar';
 import { useContext, useEffect, useState } from 'react';
@@ -15,6 +17,7 @@ import { ThemeProvider, useAppTheme } from '@/shared/theme/theme';
 import { AppNavigator } from './navigation/AppNavigator';
 import { wrapApplication } from '@/shared/observability/telemetry';
 import { useProductivityTelemetry } from '@/shared/events/useProductivityEventEffects';
+import { useFunnelTelemetry } from '@/shared/events/useFunnelTelemetry';
 import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { BootGate } from './components/BootGate';
 import { RootErrorBoundary } from './components/RootErrorBoundary';
@@ -133,6 +136,7 @@ function App() {
 function Boot() {
   useRetryPendingAuth();
   useProductivityTelemetry();
+  useFunnelTelemetry();
   useReconcileNotifications();
 
   return (
@@ -140,7 +144,9 @@ function Boot() {
       <ThemeProvider>
         <AuthProvider>
           <BootGate>
-            <AppShell />
+            <GoogleCalendarProvider>
+              <AppShell />
+            </GoogleCalendarProvider>
           </BootGate>
         </AuthProvider>
       </ThemeProvider>
@@ -158,6 +164,7 @@ const AppShell = () => {
     (!user.providerData.some((p) => p.providerId === 'password') || user.emailVerified),
   );
   useIdentitySession(user?.isAnonymous || !user ? 'local' : user.uid, registered, loading);
+  usePlanningRuntime(user?.isAnonymous || !user ? 'local' : user.uid, registered, loading);
   const theme = useAppTheme();
   useSyncWebChrome(theme.colors.background);
 

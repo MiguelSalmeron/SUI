@@ -1,3 +1,6 @@
+import { eventOccursOnDate } from '../services/googleSync';
+import { PlanningPanel, usePlanningStore } from '@/features/planning/public';
+import { PRODUCT_CONFIG } from '@/shared/config/product';
 import { useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
@@ -43,6 +46,11 @@ export const CalendarScreen = () => {
   const { data: googleEvents, connected: calendarConnected } = useGoogleCalendar();
   useMirrorEffects(calendarConnected);
 
+  const planning = usePlanningStore();
+  const adaptive =
+    PRODUCT_CONFIG.adaptivePlanningEnabled &&
+    planning.loaded &&
+    planning.profile.preferences.enabled;
   const goals = useProductivityStore((s) => s.goals);
   const habits = useProductivityStore((s) => s.habits);
   const addGoal = useProductivityStore((s) => s.addGoal);
@@ -96,7 +104,7 @@ export const CalendarScreen = () => {
       const dayGoals = goals.filter(
         (goal) => goal.deadline === key || goal.impactDays?.includes(key),
       );
-      const dayGoogle = googleEvents.filter((event) => event.date === key);
+      const dayGoogle = googleEvents.filter((event) => eventOccursOnDate(event, key));
       const total = dayGoals.length + dayGoogle.length;
       return {
         date,
@@ -128,7 +136,7 @@ export const CalendarScreen = () => {
         (goal) => goal.deadline === selectedDate || goal.impactDays?.includes(selectedDate),
       ),
       habits: habits.filter((habit) => isHabitDueToday(habit, date)),
-      googleEvents: googleEvents.filter((event) => event.date === selectedDate),
+      googleEvents: googleEvents.filter((event) => eventOccursOnDate(event, selectedDate)),
     };
   }, [selectedDate, goals, habits, googleEvents]);
 
@@ -170,9 +178,9 @@ export const CalendarScreen = () => {
     () => [
       ...selectedDayInfo.googleEvents.map((item) => ({ kind: 'google' as const, item })),
       ...selectedDayInfo.goals.map((item) => ({ kind: 'goal' as const, item })),
-      ...selectedDayInfo.habits.map((item) => ({ kind: 'habit' as const, item })),
+      ...(adaptive ? [] : selectedDayInfo.habits).map((item) => ({ kind: 'habit' as const, item })),
     ],
-    [selectedDayInfo],
+    [selectedDayInfo, adaptive],
   );
 
   return (
@@ -185,6 +193,7 @@ export const CalendarScreen = () => {
         ListHeaderComponent={
           <>
             <ScreenIntro title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
+            <PlanningPanel date={selectedDate} />
 
             <Animated.View style={[styles.calendarCard, { opacity: gridFade }]}>
               <View style={styles.monthHeader}>
@@ -198,7 +207,7 @@ export const CalendarScreen = () => {
                 </TouchableOpacity>
                 <View style={styles.monthCopy}>
                   <Text style={styles.monthTitle}>
-                    {formatDate(visibleMonth, { month: 'long', year: 'numeric' })}
+                    {capitalizeFirst(formatDate(visibleMonth, { month: 'long', year: 'numeric' }))}
                   </Text>
                   {visibleMonth.getMonth() !== new Date().getMonth() ||
                   visibleMonth.getFullYear() !== new Date().getFullYear() ? (
@@ -312,11 +321,13 @@ export const CalendarScreen = () => {
             <Animated.View style={[styles.detailHeader, { opacity: listFade }]}>
               <View style={styles.detailHeaderCopy}>
                 <Text style={styles.detailTitle}>
-                  {formatDate(new Date(`${selectedDate}T00:00:00`), {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                  })}
+                  {capitalizeFirst(
+                    formatDate(new Date(`${selectedDate}T00:00:00`), {
+                      weekday: 'long',
+                      day: 'numeric',
+                      month: 'long',
+                    }),
+                  )}
                 </Text>
                 <Text style={styles.detailMeta}>
                   {totalForSelectedDay}{' '}
@@ -486,8 +497,10 @@ const DayRow = ({ icon, title, meta, color, backgroundColor, onPress }: DayRowPr
   );
 };
 
+const capitalizeFirst = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
-  const { colors, radius, type } = theme;
+  const { colors, radius, type, elevation, scheme } = theme;
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     content: {
@@ -499,8 +512,9 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       paddingBottom: SCREEN_CONTENT_BOTTOM_PADDING,
     },
     calendarCard: {
+      ...elevation.soft,
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       borderRadius: radius.xl,
       padding: SPACING.sm,
@@ -522,7 +536,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       justifyContent: 'center',
     },
     monthCopy: { alignItems: 'center' },
-    monthTitle: { ...type.titleMd, color: colors.onSurface, textTransform: 'capitalize' },
+    monthTitle: { ...type.titleMd, color: colors.onSurface },
     todayLink: { ...type.labelSm, color: colors.primary, marginTop: 1 },
     todayButton: { minHeight: 44, justifyContent: 'center' },
     daysHeader: { flexDirection: 'row', marginBottom: SPACING.xs },
@@ -574,7 +588,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       marginBottom: SPACING.sm,
     },
     detailHeaderCopy: { flex: 1 },
-    detailTitle: { ...type.titleLg, color: colors.onSurface, textTransform: 'capitalize' },
+    detailTitle: { ...type.titleLg, color: colors.onSurface },
     detailMeta: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: 1 },
     addButton: {
       width: 44,
@@ -594,11 +608,12 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     },
     emptyText: { ...type.bodyMd, color: colors.onSurfaceVariant },
     ghostRow: {
+      ...elevation.soft,
       flexDirection: 'row',
       alignItems: 'center',
       gap: SPACING.sm,
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       borderRadius: radius.lg,
       paddingHorizontal: SPACING.md,
@@ -628,11 +643,12 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       marginTop: SPACING.sm,
     },
     dayRow: {
+      ...elevation.soft,
       flexDirection: 'row',
       alignItems: 'center',
       gap: SPACING.sm,
       backgroundColor: colors.surface,
-      borderWidth: 1,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
       borderColor: colors.outlineVariant,
       borderRadius: radius.lg,
       padding: SPACING.md,

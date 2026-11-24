@@ -1,5 +1,6 @@
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
 import type { GoogleEvent } from '@/shared/types/models';
+import { isGoogleEvent } from './googleSync';
 
 const API_BASE = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
 
@@ -66,11 +67,21 @@ export const connectGoogleCalendar = async (params: {
   });
 };
 
-export const syncGoogleCalendarConnection = async (): Promise<CalendarEventsResponse> =>
-  request<CalendarEventsResponse>('googleCalendarSync', {
+export const syncGoogleCalendarConnection = async (): Promise<CalendarEventsResponse> => {
+  const result = await request<CalendarEventsResponse>('googleCalendarSync', {
     method: 'POST',
     body: JSON.stringify({}),
   });
+  if (
+    !Array.isArray(result.events) ||
+    !result.events.every(isGoogleEvent) ||
+    !Number.isFinite(result.syncedAt) ||
+    result.syncedAt <= 0 ||
+    result.syncedAt > Date.now() + 60000
+  )
+    throw new ConnectionApiError(502, 'Datos de calendario inválidos.');
+  return result;
+};
 
 export const disconnectGoogleCalendarConnection = async (): Promise<void> => {
   await request('googleCalendarDisconnect', {

@@ -21,7 +21,10 @@ test('pagina resultados hasta agotar nextPageToken', async () => {
   const fetchImpl = async (url) => {
     calls.push(String(url));
     if (calls.length === 1) {
-      return page([{ id: 'a', summary: 'A', start: { dateTime: '2026-09-01T10:00:00Z' } }], 'token-2');
+      return page(
+        [{ id: 'a', summary: 'A', start: { dateTime: '2026-09-01T10:00:00Z' } }],
+        'token-2',
+      );
     }
     return page([{ id: 'b', summary: 'B', start: { dateTime: '2026-09-02T10:00:00Z' } }]);
   };
@@ -30,7 +33,10 @@ test('pagina resultados hasta agotar nextPageToken', async () => {
 
   assert.equal(calls.length, 2);
   assert.equal(events.length, 2);
-  assert.deepEqual(events.map((event) => event.id), ['a', 'b']);
+  assert.deepEqual(
+    events.map((event) => event.id),
+    ['a', 'b'],
+  );
   assert.ok(calls[1].includes('pageToken=token-2'));
 });
 
@@ -96,7 +102,10 @@ test('descarta cancelados, sin id y sin start; ordena por startAt', async () => 
       ]),
   });
 
-  assert.deepEqual(events.map((event) => event.id), ['a', 'z']);
+  assert.deepEqual(
+    events.map((event) => event.id),
+    ['a', 'z'],
+  );
 });
 
 test('normaliza ubicación, timezone y título vacío', () => {
@@ -112,4 +121,29 @@ test('normaliza ubicación, timezone y título vacío', () => {
   assert.equal(normalized.location, 'Aula 3');
   assert.equal(normalized.time, '08:30');
   assert.equal(normalized.timeZone, 'America/Managua');
+});
+
+test('diez páginas incompletas rechazan sync en vez de afirmar disponibilidad', async () => {
+  let calls = 0;
+  await assert.rejects(
+    fetchCalendarEvents('token', {
+      fetchImpl: async () => {
+        calls += 1;
+        return page([], `next-${calls}`);
+      },
+    }),
+    (error) => error.code === 'calendar_fetch_failed',
+  );
+  assert.equal(calls, 10);
+});
+test('normalización conserva transparencia para no bloquear huecos libres', () => {
+  assert.equal(
+    normalizeEvent({
+      id: 'free',
+      transparency: 'transparent',
+      start: { dateTime: '2026-10-09T09:00:00Z' },
+      end: { dateTime: '2026-10-09T10:00:00Z' },
+    }).transparency,
+    'transparent',
+  );
 });

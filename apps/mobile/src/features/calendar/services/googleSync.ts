@@ -9,13 +9,7 @@ const GOOGLE_EVENTS_CACHE_KEY = '@sui/google-events-v2';
 const LEGACY_GOOGLE_EVENTS_CACHE_KEY = '@sui/google-events-v1';
 
 export type CalendarSyncStatus =
-  | 'idle'
-  | 'loading-cache'
-  | 'syncing'
-  | 'synced'
-  | 'offline'
-  | 'reauthRequired'
-  | 'error';
+  'idle' | 'loading-cache' | 'syncing' | 'synced' | 'offline' | 'reauthRequired' | 'error';
 
 export interface GoogleCalendarCache {
   events: GoogleEvent[];
@@ -29,7 +23,7 @@ const EMPTY_CACHE: GoogleCalendarCache = {
   lastSyncedAt: null,
 };
 
-const isGoogleEvent = (value: unknown): value is GoogleEvent => {
+export const isGoogleEvent = (value: unknown): value is GoogleEvent => {
   if (!value || typeof value !== 'object') return false;
   const event = value as Partial<GoogleEvent>;
   return (
@@ -39,7 +33,15 @@ const isGoogleEvent = (value: unknown): value is GoogleEvent => {
     typeof event.date === 'string' &&
     typeof event.startAt === 'string' &&
     typeof event.endAt === 'string' &&
+    Number.isFinite(Date.parse(event.startAt)) &&
+    Number.isFinite(Date.parse(event.endAt)) &&
+    (event.allDay
+      ? event.endAt >= event.startAt
+      : Date.parse(event.endAt) > Date.parse(event.startAt)) &&
     typeof event.allDay === 'boolean' &&
+    (event.transparency === undefined ||
+      event.transparency === 'opaque' ||
+      event.transparency === 'transparent') &&
     event.source === 'google'
   );
 };
@@ -56,6 +58,8 @@ const parseCache = (raw: string | null): GoogleCalendarCache => {
     // mostrar nunca eventos de otra cuenta.
     if (typeof value.ownerUid !== 'string' || !value.ownerUid) return EMPTY_CACHE;
     const events = Array.isArray(value.events) ? value.events.filter(isGoogleEvent) : [];
+    if (!Array.isArray(value.events) || events.length !== value.events.length)
+      return { events: [], lastSyncedAt: null, ownerUid: value.ownerUid };
     const lastSyncedAt =
       typeof value.lastSyncedAt === 'number' && Number.isFinite(value.lastSyncedAt)
         ? value.lastSyncedAt
@@ -113,6 +117,17 @@ export const clearGoogleEventsCache = async (): Promise<void> => {
  * Fusiona Google Calendar, hábitos y metas en la agenda de SUI.
  * Los eventos de Google son informativos y no se pueden marcar como hechos.
  */
+export function eventOccursOnDate(event: GoogleEvent, dateKey: string): boolean {
+  if (event.allDay)
+    return event.startAt.slice(0, 10) <= dateKey && event.endAt.slice(0, 10) >= dateKey;
+  const beginning = new Date(`${dateKey}T00:00:00`);
+  const ending = new Date(beginning);
+  ending.setDate(ending.getDate() + 1);
+  const start = Date.parse(event.startAt);
+  const end = Date.parse(event.endAt);
+  return start < ending.getTime() && end > beginning.getTime();
+}
+
 export const buildUnifiedTimeline = (
   dateKey: string,
   googleEvents: GoogleEvent[],
@@ -123,17 +138,18 @@ export const buildUnifiedTimeline = (
   const dateObj = new Date(`${dateKey}T00:00:00`);
 
   googleEvents
-    .filter((event) => event.date === dateKey)
+    .filter((event) => eventOccursOnDate(event, dateKey))
     .forEach((event) => {
       items.push({
         id: `timeline-google-${event.calendarId}-${event.id}`,
         title: [event.title, event.location].filter(Boolean).join(' · '),
-        date: event.date,
+        date: dateKey,
         time: event.allDay ? undefined : event.time,
         completed: true,
         origin: 'google_calendar',
         originalId: event.id,
         startAt: event.startAt,
+        endAt: event.endAt,
       });
     });
 
@@ -149,7 +165,12 @@ export const buildUnifiedTimeline = (
     .filter((habit) => isHabitDueToday(habit, dateObj))
     .forEach((habit, index) => {
       const linkedGoal = goals.find((goal) => goal.id === habit.linkedGoalId);
-      const assigned = defaultHabitTimes[index % defaultHabitTimes.length];
+      const fallback = defaultHabitTimes[index % defaultHabitTimes.length];
+      const parts = habit.plannedTime?.split(':').map(Number);
+      const assigned =
+        parts && parts.length === 2
+          ? { label: habit.plannedTime!, hour: parts[0]!, minute: parts[1]! }
+          : fallback;
       const startAt = `${dateKey}T${String(assigned.hour).padStart(2, '0')}:${String(assigned.minute).padStart(2, '0')}:00`;
 
       items.push({

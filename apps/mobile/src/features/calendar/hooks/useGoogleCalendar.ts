@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Platform } from 'react-native';
 import { ResponseType } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
@@ -23,7 +31,7 @@ import {
 import type { GoogleEvent } from '@/shared/types/models';
 import type { ConnectionProvider, ConnectionStatus } from '@/features/connections/public';
 import { recordTelemetry } from '@/shared/observability/telemetry';
-import { auth } from '@/shared/infrastructure/firebase/firebase';
+import { auth, onAuthStateChanged } from '@/shared/infrastructure/firebase/firebase';
 import { useI18n } from '@/shared/i18n/i18n';
 import {
   androidReverseRedirectUri,
@@ -39,11 +47,7 @@ const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim()
 const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
 const PLACEHOLDER_CLIENT_ID = 'missing.apps.googleusercontent.com';
 
-const androidRedirectUri = androidReverseRedirectUri(
-  Platform.OS,
-  webClientId,
-  androidClientId,
-);
+const androidRedirectUri = androidReverseRedirectUri(Platform.OS, webClientId, androidClientId);
 
 const EMPTY_CACHE: GoogleCalendarCache = {
   events: [],
@@ -80,12 +84,25 @@ const isAuthError = (error: unknown): boolean => {
  * tarjeta genérica necesita (último sync, error, aviso de plataforma) está
  * declarado en el contrato.
  */
-export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
+export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]> => {
   const { t } = useI18n();
+  const [owner, setOwner] = useState(auth.currentUser?.uid ?? null);
+  const epoch = useRef(0);
   const [cache, setCache] = useState<GoogleCalendarCache>(EMPTY_CACHE);
   const [status, setStatus] = useState<CalendarSyncStatus>('loading-cache');
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (user) => {
+        epoch.current += 1;
+        setOwner(user?.uid ?? null);
+        setCache(EMPTY_CACHE);
+        setConnected(false);
+        setStatus('loading-cache');
+      }),
+    [],
+  );
   const inFlightRef = useRef(false);
   const cacheRef = useRef(cache);
   const syncRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
@@ -119,11 +136,15 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
     }
     inFlightRef.current = true;
     const startedAt = Date.now();
+    const version = epoch.current;
+    const isCurrent = () => version === epoch.current && auth.currentUser?.uid === currentUser.uid;
     setStatus('syncing');
     setError(null);
     try {
       const result = await syncGoogleCalendarConnection();
+      if (!isCurrent()) return false;
       await saveGoogleEventsCache(result.events, result.syncedAt, currentUser.uid);
+      if (!isCurrent()) return false;
       setCache({ events: result.events, lastSyncedAt: result.syncedAt, ownerUid: currentUser.uid });
       setConnected(true);
       setStatus('synced');
@@ -134,6 +155,7 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
       );
       return true;
     } catch (syncError) {
+      if (!isCurrent()) return false;
       if (isAuthError(syncError)) {
         setConnected(false);
         setStatus('reauthRequired');
@@ -171,7 +193,7 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
         const currentUser = auth.currentUser;
         const cache = resolveLoadedCache(
           stored,
-          currentUser && !currentUser.isAnonymous ? currentUser.uid : '',
+          currentUser && !currentUser.isAnonymous ? currentUser.uid : 'local',
         );
         setCache(cache);
         setStatus(cache.lastSyncedAt ? 'offline' : 'idle');
@@ -218,7 +240,7 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
     return () => {
       active = false;
     };
-  }, [configured, t]);
+  }, [configured, t, owner]);
 
   const connectAndSync = useCallback(async (): Promise<boolean> => {
     if (inFlightRef.current) return false;
@@ -240,6 +262,8 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
     }
 
     inFlightRef.current = true;
+    const version = epoch.current;
+    const isCurrent = () => version === epoch.current && auth.currentUser?.uid === currentUser.uid;
     setStatus('syncing');
     setError(null);
 
@@ -252,6 +276,7 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
         });
       }
       const authResult = await promptAsync();
+      if (!isCurrent()) return false;
       if (cancelled(authResult)) {
         setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'idle');
         return false;
@@ -276,10 +301,12 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
         redirectUri: request.redirectUri,
         clientId: request.clientId,
       });
+      if (!isCurrent()) return false;
       setConnected(true);
       inFlightRef.current = false;
       return sync();
     } catch (syncError) {
+      if (!isCurrent()) return false;
       if (isAuthError(syncError)) {
         setConnected(false);
         setStatus('reauthRequired');
@@ -301,12 +328,16 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
   }, [configured, promptAsync, request, sync, t]);
 
   const disconnect = useCallback(async (): Promise<void> => {
+    const version = ++epoch.current;
+    const uid = auth.currentUser?.uid;
     // Best-effort: un fallo de red no debe dejar la caché local viva ni la UI
     // en estado "conectado fantasma".
     if (configured) {
       await disconnectGoogleCalendarConnection().catch(() => undefined);
     }
+    if (version !== epoch.current || auth.currentUser?.uid !== uid) return;
     await clearGoogleEventsCache().catch(() => undefined);
+    if (version !== epoch.current || auth.currentUser?.uid !== uid) return;
     setCache(EMPTY_CACHE);
     setConnected(false);
     setError(null);
@@ -374,3 +405,10 @@ export const useGoogleCalendar = (): ConnectionProvider<GoogleEvent[]> => {
     ],
   );
 };
+
+export const GoogleCalendarContext = createContext<ConnectionProvider<GoogleEvent[]> | null>(null);
+export function useGoogleCalendar(): ConnectionProvider<GoogleEvent[]> {
+  const value = useContext(GoogleCalendarContext);
+  if (!value) throw new Error('GoogleCalendarProvider required');
+  return value;
+}
