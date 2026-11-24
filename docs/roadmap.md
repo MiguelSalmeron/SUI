@@ -27,6 +27,14 @@ Evaluación externa: [entregables del Hackathon](product/HACKATHON_ENTREGABLES.m
 - [x] Permiso de notificaciones contextual, recordatorio local y reconciliación sin prompt.
 - [x] Preferencias con radios, contenido responsive y targets accesibles.
 - [x] Sugerencias de Chat controladas y listas principales virtualizadas.
+- [x] Check-in del día cableado a Inicio: energía y minutos declarados recortan
+      el plan (adaptivo y modo libre), con caducidad diaria y descarte
+      defensivo de valores corruptos (`planning/model/planner.ts`).
+- [x] Enlaces de entrada con mapa canónico (`application/navigation/linking.ts`):
+      scheme `sui://app/...` y web `https://xsui.app/app/...` hacia tabs,
+      Chat, Enfoque y formularios de creación; guard que no se brinca el
+      Bienvenida con la confirmación legal. Manifiesto PWA con atajos
+      generados en `export:web` (`scripts/prepare-web-hosting.mjs`).
 
 ## Próxima iniciativa de producto: Accountability
 
@@ -46,7 +54,11 @@ Decisiones congeladas:
 Gates iniciales:
 
 - [x] Definir contrato local y fixtures de migración.
-- [ ] Ejecutar spike de scheduling Android/iOS/Web.
+- [x] Ejecutar spike de scheduling Android/iOS/Web.
+      Resultado y matriz de capacidades:
+      [spike](product/ACCOUNTABILITY_SPIKE.md). Incluye el techo absoluto de
+      alertas programadas (`MAX_SCHEDULED_ALERTS`) para el límite de iOS y el
+      guard de cap corrupto; misma corrida, mismo dominio, sin UI nueva.
 - [x] Validar límites de frecuencia, quiet hours y copy ES/EN.
 - [x] Integrar limpieza con logout, eliminación y exportación.
 - [x] Activar sólo detrás de `EXPO_PUBLIC_ACCOUNTABILITY_ENABLED` hasta completar UAT.
@@ -62,6 +74,11 @@ Gates iniciales:
       `productivityRepository.ts`, `theme.ts`.
 - [ ] `NightlyReportModal.tsx` está sin referencias y se conserva como WIP; knip lo ignora
       de forma explícita mientras siga en uso.
+- [ ] Widget de "Hoy" y App Shortcuts nativos (mantener presionado el ícono): el
+      mapa de links (`linking.ts`) y los deep links ya existen, pero los
+      shortcuts nativos y el widget exigen tocar `android/`/`ios/` prebuilt —
+      mismo bucket que `expo-system-ui`: requieren rebuild nativo con prueba en
+      dispositivo real antes de habilitar.
 
 ## Bloqueos externos antes de staging
 

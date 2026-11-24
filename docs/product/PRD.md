@@ -284,3 +284,17 @@ Cuentas registradas verificadas pueden respaldar foto en Storage privado y
 metadatos en `users/{uid}.identity`, exclusivamente mediante `updateIdentity`.
 Modo local y anónimo conservan foto en dispositivo. Avatar no aparece en Chat
 ni en perfiles públicos. Borrado de cuenta incluye archivo remoto.
+
+### Chat conectado con metas
+
+Implementado tras `EXPO_PUBLIC_CHAT_PLAN_PROPOSALS_ENABLED` (apagado por defecto):
+idea → propuesta de 3–5 pasos → revisión de texto, duración, selección y orden →
+confirmación explícita de destino/fecha → escritura local durable → enfoque del
+primer paso guardado. Se reutilizan metas, hitos y sincronización existentes.
+No incluye tareas independientes, reorganización automática ni memoria aprendida.
+El acompañamiento emocional y la protección de crisis se conservan.
+
+Activación exige backend compatible publicado primero y QA Android/web de teclado,
+pantalla pequeña, texto ampliado, temas, errores, éxito y sesión activa/pausada.
+Pruebas automatizadas no sustituyen esa comprobación visual ni una prueba real del
+proveedor desplegado. Protocolo y garantías: [Chat](../explanation/chatbot.md).

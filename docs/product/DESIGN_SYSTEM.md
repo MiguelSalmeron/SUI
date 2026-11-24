@@ -467,3 +467,18 @@ header. Targets mínimos de 44 dp; texto usa escala del tema. Procesamiento y
 subida deshabilitan controles, con indicador y error inline anunciado. Foto
 ilegible conserva label accesible y cae a emoji o inicial. Header mantiene
 acción de abrir Ajustes. No hay nombre editable ni texto libre.
+
+## Chat: propuesta y confirmación de meta
+
+Extensión del Chat vigente: tarjeta dentro del mensaje con título, estado
+**Propuesta · sin guardar**, 3–5 hitos y minutos estimados. Una acción primaria:
+**Revisar propuesta**. Detalles editables viven en modal con scroll, teclado y
+safe areas. Selección, texto, duración y orden se conservan al cancelar.
+
+Destino y fecha se eligen durante revisión. **Crear meta con N pasos** o
+**Añadir N pasos** hacen explícita la modificación. Durante escritura se bloquea
+el doble toque. Ante fallo se conserva la confirmación y se ofrece reintentar.
+Éxito local, nube y error son estados separados; el temporizador se inicia
+voluntariamente. La presentación nueva es estática, incluidos modales, respetando
+Reduce Motion activo o desconocido. Reutiliza tokens, tipografía e iconos actuales,
+controles de al menos 44 dp, roles y estados accesibles, temas y escala tipográfica.
