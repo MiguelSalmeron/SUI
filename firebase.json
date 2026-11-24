@@ -27,6 +27,15 @@
         ]
       },
       {
+        "source": "descargas/latest.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public,max-age=0,must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "**/*.@(ttf|otf)",
         "headers": [
           {
@@ -85,10 +94,6 @@
       {
         "source": "/app/**",
         "destination": "/app/index.html"
-      },
-      {
-        "source": "**",
-        "destination": "/index.html"
       }
     ]
   },

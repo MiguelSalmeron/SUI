@@ -16,6 +16,7 @@
     "ios": "npm run ios --workspace @sui/mobile",
     "web": "npm run web --workspace @sui/mobile",
     "export:web": "npm run export:web --workspace @sui/mobile",
+    "verify:apk": "node scripts/verify-apk-download.mjs",
     "architecture": "node scripts/check-architecture.mjs",
     "architecture:test": "node --test scripts/check-architecture.test.mjs",
     "lint": "eslint . --max-warnings=0",

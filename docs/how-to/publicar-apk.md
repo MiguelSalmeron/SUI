@@ -107,3 +107,14 @@ python3 -m http.server 8765 --directory apps/mobile/dist
 - **Cache del CDN.** El APK y la página llevan `max-age=0,must-revalidate` en
   `firebase.json`. Sin eso, un usuario podría estar descargando la versión
   anterior varios minutos después del deploy.
+
+## Release 1.1.0
+
+El perfil `production-apk` activa `EXPO_PUBLIC_CHAT_PLAN_PROPOSALS_ENABLED`: Chat
+propone pasos editables, guarda metas tras confirmar y abre enfoque vinculado.
+La versión Android requiere un APK nuevo; un deploy de Firebase no actualiza la
+app instalada. EAS incrementa el `versionCode` remoto en cada intento de build.
+
+`SENTRY_DISABLE_AUTO_UPLOAD=true` evita que la compilación dependa de una
+organización Sentry todavía sin configurar. La captura de errores sigue activa,
+pero los mapas de código no se suben automáticamente.
