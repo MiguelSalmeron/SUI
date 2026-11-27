@@ -98,6 +98,19 @@ cálida sin cursilería: voseo nica suave, cero almíbar.
   («Saludar a Sui»), separado del texto que abre el chat.
 - Con Reduce Motion el toque sigue existiendo, pero sin animación.
 
+### Implementado en B4-bis (ánimo del día)
+
+- Una pregunta con cadencia, opcional: «¿Cómo venís hoy?» con tres opciones y una
+  salida («hoy no digo»). Se pregunta como mucho **cada 3 días**, y **dos «hoy
+  no» seguidos la silencian 14 días**: el silencio también es una respuesta. Se
+  descarta a medianoche, vive sólo en el teléfono y no se repite si ya
+  respondiste.
+- La regla es la del contrato: **bajón ⇒ Sui habla menos**, no más. Se acortan
+  los pasos y el foco (10 min), y se callan `carga_alta` y `oportunidad`. El
+  recuerdo, la racha y el cierre del día siguen disponibles.
+- `toneForMood` y `survivesMood` son puros y se prueban sin montar la app.
+- Cerrar cuenta borra también el ánimo: es dato personal.
+
 ### Reglas técnicas de movimiento
 
 1. **La cara de Sui no dibuja boca.** Es decisión de marca. Toda expresión se

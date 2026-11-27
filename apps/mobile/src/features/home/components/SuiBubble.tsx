@@ -7,20 +7,24 @@ import { Ionicons } from '@/shared/ui/Ionicons';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useSuiMoodStore } from '@/shared/sui/suiMoodStore';
+import type { SuiDailyMood } from '@/shared/sui/dailyMoodStore';
+import { toneForMood } from '../model/suiMoodTone';
 import type { SuiContext } from '../model/suiContext';
 
 interface Props {
   context: SuiContext;
+  /** Ánimo elegido hoy: `low` hace que Sui hable más corto, nunca más. */
+  mood?: SuiDailyMood | null;
   onOpen: () => void;
   onDismiss: () => void;
 }
 
-export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
+export const SuiBubble = ({ context, mood: dailyMood = null, onOpen, onDismiss }: Props) => {
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { t } = useI18n();
   const reduceMotion = useReduceMotion();
-  const mood = useSuiMoodStore((state) => state.mood);
+  const reaction = useSuiMoodStore((state) => state.mood);
   const bounce = useRef(new Animated.Value(1)).current;
   const message = t(context.messageKey, context.values);
   // Tocar a Sui (no el texto) la despierta: es el gesto de ida y vuelta más
@@ -29,11 +33,14 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
 
   // Un logro recién cerrado dura un suspiro; cuando abre, la burbuja vuelve a su
   // mensaje contextual sin competir con él.
-  const reactionLabel = mood?.labelKey ? t(mood.labelKey) : null;
-  const pose = mood?.pose ?? (context.kind === 'celebracion' ? 'warm' : 'idle');
+  const reactionLabel = reaction?.labelKey ? t(reaction.labelKey) : null;
+  const pose = reaction?.pose ?? (context.kind === 'celebracion' ? 'warm' : 'idle');
+  // El tono del día no agrega preguntas: sólo cambia la frase que acompaña.
+  const tone = toneForMood(dailyMood);
+  const tonePrefix = tone.prefixKey ? t(tone.prefixKey) : null;
 
   useEffect(() => {
-    if (!mood || reduceMotion !== false) {
+    if (!reaction || reduceMotion !== false) {
       bounce.stopAnimation();
       bounce.setValue(1);
       return;
@@ -56,7 +63,7 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
     ]);
     animation.start();
     return () => animation.stop();
-  }, [mood, bounce, reduceMotion]);
+  }, [reaction, bounce, reduceMotion]);
 
   return (
     <View style={styles.container} testID="sui-bubble">
@@ -90,10 +97,14 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
         testID="sui-bubble-open"
       >
         <View style={styles.copy}>
+          {/* La reacción manda sobre el tono: si acabás de cerrar algo, eso es
+              lo que Sui comenta, no una frase de clima emocional. */}
           {reactionLabel ? (
             <Text style={styles.reaction} accessibilityLiveRegion="polite">
               {reactionLabel}
             </Text>
+          ) : tonePrefix ? (
+            <Text style={styles.reaction}>{tonePrefix}</Text>
           ) : null}
           <Text style={styles.text} numberOfLines={2}>
             {message}

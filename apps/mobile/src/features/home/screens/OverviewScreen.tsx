@@ -55,6 +55,7 @@ import type { TranslationKey } from '@/shared/i18n/translations';
 import { FirstRunSpotlight } from '../components/FirstRunSpotlight';
 import { NightlyReportModal } from '../components/NightlyReportModal';
 import { NightlyRitualCard } from '../components/NightlyRitualCard';
+import { SuiMoodPrompt } from '../components/SuiMoodPrompt';
 import { useNightlyRitual } from '../hooks/useNightlyRitual';
 import { ResumeNudge } from '../components/ResumeNudge';
 import { StarterSeedBanner } from '../components/StarterSeedBanner';
@@ -340,9 +341,13 @@ export const OverviewScreen = () => {
             {!emptyState && bubble.context ? (
               <SuiBubble
                 context={bubble.context}
+                mood={bubble.mood}
                 onOpen={() => void openBubble()}
                 onDismiss={bubble.dismiss}
               />
+            ) : null}
+            {!emptyState && bubble.askMood ? (
+              <SuiMoodPrompt onSelect={bubble.selectMood} onSkip={bubble.skipMood} />
             ) : null}
             {emptyState ? (
               <Reveal>

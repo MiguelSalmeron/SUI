@@ -10,6 +10,15 @@ import { localDateKey, useProductivityStore } from '@/shared/domain/productivity
 import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { selectSuiContext, type SuiContext, type SuiContextInput } from '../model/suiContext';
 import { selectMemorySignal, type SuiMemory, type SuiMemorySignal } from '@/shared/sui/suiMemory';
+import {
+  loadDailyMood,
+  noteMoodAsked,
+  rememberDailyMood,
+  shouldAskDailyMood,
+  skipDailyMood,
+  type SuiDailyMood,
+} from '@/shared/sui/dailyMoodStore';
+import { survivesMood } from '../model/suiMoodTone';
 import { loadSuiMemory, rememberSuiVisit } from '@/shared/sui/suiMemoryStore';
 import {
   canShowSuiBubble,
@@ -33,6 +42,8 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
   const dayKey = localDateKey(input.now);
   const { goals, habits, timelineItems, dayPlan, now } = input;
   const [memory, setMemory] = useState<SuiMemory | null>(null);
+  const [mood, setMood] = useState<SuiDailyMood | null>(null);
+  const [askMood, setAskMood] = useState(false);
 
   // La memoria se lee una vez al enfocar: es barata y no debe re-leerse en cada
   // render de la agenda. Se marca la visita DESPUÉS de leer, para que el saludo
@@ -47,10 +58,21 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
           void rememberSuiVisit(now).catch(() => undefined);
         })
         .catch(() => undefined);
+      // El ánimo se pregunta con cadencia, no todos los días: si dijo que no o
+      // ya respondió, no se insiste hasta que corresponda.
+      void loadDailyMood(dayKey)
+        .then((snapshot) => {
+          if (!active) return;
+          setMood(snapshot.entry.mood);
+          const shouldAsk = shouldAskDailyMood(snapshot.entry, dayKey, snapshot.meta);
+          setAskMood(shouldAsk);
+          if (shouldAsk) void noteMoodAsked(dayKey).catch(() => undefined);
+        })
+        .catch(() => undefined);
       return () => {
         active = false;
       };
-    }, [now]),
+    }, [now, dayKey]),
   );
 
   // La racha vive en el store de productividad; la memoria sólo la recuerda
@@ -60,10 +82,12 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
     () => (memory ? selectMemorySignal(memory, dayKey, streak) : null),
     [memory, dayKey, streak],
   );
-  const candidate = useMemo(
-    () => selectSuiContext({ goals, habits, timelineItems, dayPlan, now, memorySignal }),
-    [goals, habits, timelineItems, dayPlan, now, memorySignal],
-  );
+  const candidate = useMemo(() => {
+    const selected = selectSuiContext({ goals, habits, timelineItems, dayPlan, now, memorySignal });
+    // Un día bajo no aguanta el empujón de pendientes: la burbuja se calla ese
+    // mensaje, no todos, así que el acompañamiento sigue pero más chico.
+    return selected && survivesMood(selected, mood) ? selected : null;
+  }, [goals, habits, timelineItems, dayPlan, now, memorySignal, mood]);
   const allowed =
     focused &&
     loaded &&
@@ -149,8 +173,28 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
     void dismissSuiBubble(dayKey).catch(() => undefined);
   }, [dayKey]);
 
+  const selectMood = useCallback(
+    (next: SuiDailyMood) => {
+      setMood(next);
+      setAskMood(false);
+      void rememberDailyMood(next, dayKey).catch(() => undefined);
+    },
+    [dayKey],
+  );
+
+  const skipMood = useCallback(() => {
+    setAskMood(false);
+    void skipDailyMood(dayKey).catch(() => undefined);
+  }, [dayKey]);
+
   return {
     context: allowed && candidate && day?.dayKey === dayKey && !day.dismissed ? visible : null,
     dismiss,
+    mood,
+    // Sólo se pregunta si el acompañamiento está habilitado y hay algo que
+    // acompañar: preguntar en una app vacía sería ruido.
+    askMood: askMood && allowed && loaded,
+    selectMood,
+    skipMood,
   };
 };

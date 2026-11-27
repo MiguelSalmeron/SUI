@@ -35,6 +35,7 @@ import {
 } from '@/shared/domain/productivity/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
 import { clearSuiMemory } from '@/shared/sui/suiMemoryStore';
+import { clearDailyMood } from '@/shared/sui/dailyMoodStore';
 import { reportError } from '@/shared/observability/telemetry';
 import {
   cancelAllAccountabilityNotifications,
@@ -281,6 +282,8 @@ export const SettingsScreen = ({ navigation }: Props) => {
       // La memoria corta de Sui es de la persona que se va: no debe sobrevivir
       // al cierre de cuenta ni reaparecer en otra sesión del mismo teléfono.
       await clearSuiMemory();
+      // El ánimo elegido es dato personal: no se queda en el teléfono.
+      await clearDailyMood();
       if (currentUid) {
         await clearLocalProductivity(currentUid);
       }
