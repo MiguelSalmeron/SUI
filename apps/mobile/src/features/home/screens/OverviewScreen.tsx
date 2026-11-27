@@ -53,6 +53,9 @@ import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useI18n } from '@/shared/i18n/i18n';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { FirstRunSpotlight } from '../components/FirstRunSpotlight';
+import { NightlyReportModal } from '../components/NightlyReportModal';
+import { NightlyRitualCard } from '../components/NightlyRitualCard';
+import { useNightlyRitual } from '../hooks/useNightlyRitual';
 import { ResumeNudge } from '../components/ResumeNudge';
 import { StarterSeedBanner } from '../components/StarterSeedBanner';
 import { TodayPlanCard } from '../components/TodayPlanCard';
@@ -108,6 +111,7 @@ export const OverviewScreen = () => {
   const [cachedEvents, setGoogleEvents] = useState<GoogleEvent[]>([]);
   const googleEvents = PRODUCT_CONFIG.adaptivePlanningEnabled ? calendar.data : cachedEvents;
   const [now, setNow] = useState(() => new Date());
+  const [ritualOpen, setRitualOpen] = useState(false);
   const openingChat = useRef(false);
   const todayKey = localDateKey(now);
 
@@ -229,6 +233,21 @@ export const OverviewScreen = () => {
     streaming: false,
     onCompleted: rememberCompletion,
   });
+  // El ritual de cierre reusa `NightlyReportModal`, que estaba huérfano: sólo
+  // decide si se ofrece, nunca manda una notificación por su cuenta.
+  const ritual = useNightlyRitual({
+    now,
+    hasSubjects: goals.length > 0 || habits.length > 0,
+    open: ritualOpen,
+  });
+  const nightlyStats = useMemo(
+    () => ({
+      completed: timelineItems.filter((item) => item.completed).map((item) => item.title),
+      pending: timelineItems.filter((item) => !item.completed).map((item) => item.title),
+      streak,
+    }),
+    [timelineItems, streak],
+  );
 
   const openBubble = async () => {
     if (!bubble.context || openingChat.current) return;
@@ -477,6 +496,12 @@ export const OverviewScreen = () => {
                   </TouchableOpacity>
                 </Reveal>
                 <PomodoroCard onPress={() => navigation.navigate('Pomodoro')} />
+                {ritual.available ? (
+                  <NightlyRitualCard
+                    onOpen={() => setRitualOpen(true)}
+                    onDismiss={ritual.dismiss}
+                  />
+                ) : null}
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>{t('home.agenda')}</Text>
                   <Text style={styles.sectionMeta}>
@@ -550,6 +575,14 @@ export const OverviewScreen = () => {
               ) : null}
             </View>
           );
+        }}
+      />
+      <NightlyReportModal
+        visible={ritualOpen}
+        stats={nightlyStats}
+        onClose={() => {
+          setRitualOpen(false);
+          ritual.dismiss();
         }}
       />
       <FirstRunSpotlight

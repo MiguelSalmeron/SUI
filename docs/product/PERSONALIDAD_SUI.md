@@ -80,6 +80,16 @@ cálida sin cursilería: voseo nica suave, cero almíbar.
 - Cerrar cuenta borra la memoria: es de la persona que se va.
 - Tests: 12 casos entre `suiMemory.test.ts` y `suiMemoryStore.test.ts`.
 
+### Implementado en B3 (rituales)
+
+- `NightlyReportModal` deja de estar huérfano: se abre desde una tarjeta serena
+  al final de Inicio, después de las 20:00.
+- `useNightlyRitual` decide **si** se ofrece: una vez al día, con sujetos reales,
+  y **nunca** si el recordatorio del sistema a las 21:30 ya está activo, para no
+  duplicar la invitación al mismo cierre.
+- Omitirla la descarta sólo por hoy (`sui-nightly-ritual-v1`), sin culpa ni
+  segunda insistencia. Offline usa el resumen local del propio modal.
+
 ### Reglas técnicas de movimiento
 
 1. **La cara de Sui no dibuja boca.** Es decisión de marca. Toda expresión se
