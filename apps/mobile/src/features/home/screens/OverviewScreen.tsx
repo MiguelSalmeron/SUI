@@ -203,15 +203,15 @@ export const OverviewScreen = () => {
   // En Inicio no hay streaming de chat, así que la guarda de voz siempre pasa;
   // lo que sí manda es el switch de Ajustes y el flag de producto.
   const personalityEnabled = useSettingsStore((s) => s.suiPersonalityEnabled);
-  const rememberCompletion = useCallback((event: SuiReactionEvent) => {
-    // Sólo se recuerda el hecho para mañana; nunca historial ni chat. Un
-    // título recortado alcanza para que Sui lo reconozca después.
+  const rememberCompletion = useCallback((event: SuiReactionEvent, subjectId: string) => {
+    // Sólo se recuerda el hecho para mañana; nunca historial ni chat. El id
+    // viene del evento para no confundirlo con un sujeto viejo ya completado.
     const state = useProductivityStore.getState();
     const title =
       event === 'productivity.goalCompleted'
-        ? (state.goals.find((goal) => goal.completed)?.title ?? '')
+        ? (state.goals.find((goal) => goal.id === subjectId)?.title ?? '')
         : event === 'productivity.habitCompleted'
-          ? (state.habits.find((habit) => habit.completed)?.title ?? '')
+          ? (state.habits.find((habit) => habit.id === subjectId)?.title ?? '')
           : '';
     if (!title) return;
     void rememberSuiCompletion({

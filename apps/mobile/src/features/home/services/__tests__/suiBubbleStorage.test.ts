@@ -67,3 +67,16 @@ it('volver a tipo anterior consume otra sugerencia; no permite alternancias ilim
   expect(canShowSuiBubble(saved, 'oportunidad')).toBe(false);
   expect(canShowSuiBubble(saved, 'carga_alta')).toBe(true);
 });
+
+it('los mensajes de vínculo se dicen una sola vez al día', async () => {
+  for (const kind of ['regreso', 'memoria', 'racha'] as const) {
+    const saved = await rememberSuiBubble(today, kind);
+    // Reentrar a Inicio no repite el recuerdo ni el saludo.
+    expect(canShowSuiBubble(saved, kind)).toBe(false);
+  }
+});
+
+it('mañana los mensajes de vínculo vuelven a estar disponibles', async () => {
+  await rememberSuiBubble(today, 'memoria');
+  expect(canShowSuiBubble(await loadSuiBubbleDay('2026-10-08'), 'memoria')).toBe(true);
+});

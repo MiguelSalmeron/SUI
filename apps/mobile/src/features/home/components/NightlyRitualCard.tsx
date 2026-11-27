@@ -28,7 +28,9 @@ export const NightlyRitualCard = ({ onOpen, onDismiss }: Props) => {
     <View style={styles.card} testID="nightly-ritual">
       <SuiAnimatedMark size={32} pose="warm" enabled={reduceMotion === false} />
       <View style={styles.copy}>
-        <Text style={styles.title}>{t('nightly.ritualTitle')}</Text>
+        <Text style={styles.title} numberOfLines={2}>
+          {t('nightly.ritualTitle')}
+        </Text>
         <Text style={styles.body} numberOfLines={2}>
           {t('nightly.ritualBody')}
         </Text>
@@ -76,7 +78,7 @@ const createStyles = ({
       padding: SPACING.md,
       marginBottom: SPACING.md,
     },
-    copy: { flex: 1, minWidth: 140 },
+    copy: { flex: 1, minWidth: 120 },
     title: { ...type.titleSm, color: colors.onSurface },
     body: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: 1 },
     close: {

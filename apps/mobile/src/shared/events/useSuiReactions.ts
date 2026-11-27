@@ -25,9 +25,21 @@ interface Options {
   enabled: boolean;
   /** Sui está hablando o esperando: festejar encima de eso compite con su voz. */
   streaming: boolean;
-  /** Se llama con cada logro real, haya o no gesto. Útil para la memoria. */
-  onCompleted?: (event: SuiReactionEvent) => void;
+  /**
+   * Se llama con cada logro real, haya o no gesto. Recibe el id del sujeto para
+   * que quien persiste memoria no tenga que adivinar cuál se cerró.
+   */
+  onCompleted?: (event: SuiReactionEvent, subjectId: string) => void;
 }
+
+/** Extrae el id del sujeto del payload del bus, sin acoplarse a su forma. */
+const subjectIdOf = (payload: unknown): string => {
+  if (!payload || typeof payload !== 'object') return '';
+  const value = payload as Record<string, unknown>;
+  if (typeof value.goalId === 'string') return value.goalId;
+  if (typeof value.habitId === 'string') return value.habitId;
+  return '';
+};
 
 export const useSuiReactions = ({ enabled, streaming, onCompleted }: Options): void => {
   // En un ref para no re-suscribir el bus en cada cambio de estado del chat.
@@ -43,8 +55,8 @@ export const useSuiReactions = ({ enabled, streaming, onCompleted }: Options): v
     }
     const lastReactionAt = { current: -Infinity };
     const offs = SUI_REACTION_EVENTS.map((event) =>
-      appEventBus.on(event, () => {
-        completedRef.current?.(event);
+      appEventBus.on(event, (payload) => {
+        completedRef.current?.(event, subjectIdOf(payload));
         const reaction = reactionForBusEvent(event);
         const now = Date.now();
         if (

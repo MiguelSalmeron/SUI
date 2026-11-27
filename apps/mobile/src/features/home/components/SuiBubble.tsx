@@ -90,7 +90,11 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
         testID="sui-bubble-open"
       >
         <View style={styles.copy}>
-          {reactionLabel ? <Text style={styles.reaction}>{reactionLabel}</Text> : null}
+          {reactionLabel ? (
+            <Text style={styles.reaction} accessibilityLiveRegion="polite">
+              {reactionLabel}
+            </Text>
+          ) : null}
           <Text style={styles.text} numberOfLines={2}>
             {message}
           </Text>
@@ -138,7 +142,7 @@ const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) 
     },
     avatar: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
     copy: { flex: 1, minWidth: 0, gap: 1 },
-    reaction: { ...type.labelSm, color: colors.flame },
+    reaction: { ...type.labelSm, color: colors.primary },
     text: { ...type.bodySm, color: colors.onSurface, flex: 1 },
     close: {
       minWidth: 44,

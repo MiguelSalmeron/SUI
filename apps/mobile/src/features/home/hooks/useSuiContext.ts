@@ -128,7 +128,9 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
         .then((saved) => {
           if (!active || version !== revision.current) return;
           setDay(saved);
-          setVisible(canShowSuiBubble(saved, candidate.kind) ? candidate : null);
+          // `eligible` ya validó antes de registrar; volver a preguntar acá
+          // bloquearía justo los mensajes de un solo uso al mostrarse.
+          setVisible(candidate);
         })
         .catch(() => {
           if (active) setVisible(null);
