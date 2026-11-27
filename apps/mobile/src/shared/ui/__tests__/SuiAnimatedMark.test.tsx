@@ -418,7 +418,6 @@ describe('SuiAnimatedMark, Fase 1', () => {
     expect(renderer.root.findAllByType(Path).some((node) => node.props.d === 'M-11 0 H11')).toBe(
       false,
     );
-    update(0, { pose: 'think' });
     expect(
       renderer.root.findAllByType(G).some((node) => node.props.transform === 'translate(0 -5)'),
     ).toBe(true);
@@ -433,5 +432,27 @@ describe('SuiAnimatedMark, Fase 1', () => {
     expect(
       renderer.root.findAllByType(G).some((node) => node.props.transform === 'translate(0 4)'),
     ).toBe(true);
+  });
+
+  it('curious entrecierra un solo ojo; cheer, nod y shy no agregan trazos nuevos', () => {
+    reduceMotion.mockReturnValue(true);
+    const pathCount = () => renderer.root.findAllByType(Path).length;
+
+    render(0, { pose: 'curious' });
+    const curiousScales = renderer.root
+      .findAllByType(G)
+      .map((node) => node.props.transform)
+      .filter(
+        (value): value is string => typeof value === 'string' && value.startsWith('scale(1 '),
+      );
+    // Un ojo entrecerrado (0.7) y el otro atento (1): lee como duda, no como guiño.
+    expect(curiousScales).toEqual(expect.arrayContaining(['scale(1 0.7)', 'scale(1 1)']));
+
+    update(0, { pose: 'cheer' });
+    expect(pathCount()).toBe(3);
+    update(0, { pose: 'nod' });
+    expect(pathCount()).toBe(3);
+    update(0, { pose: 'shy' });
+    expect(pathCount()).toBe(3);
   });
 });

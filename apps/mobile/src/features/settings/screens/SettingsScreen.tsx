@@ -376,6 +376,18 @@ export const SettingsScreen = ({ navigation }: Props) => {
             }
           />
           <SettingsRow
+            icon="sparkles-outline"
+            label={t('sui.settings.personality')}
+            description={t('sui.settings.personalityDescription')}
+            right={
+              <Switch
+                value={settings.suiPersonalityEnabled}
+                onValueChange={settings.setSuiPersonalityEnabled}
+                accessibilityLabel={t('sui.settings.personality')}
+              />
+            }
+          />
+          <SettingsRow
             icon="notifications-outline"
             label={t('settings.notifications')}
             description={t('settings.notificationsDescription')}

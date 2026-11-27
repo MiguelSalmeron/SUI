@@ -20,6 +20,12 @@ export const PRODUCT_CONFIG = {
    * migraciones (borrar el documento deja al cliente en desconectado).
    */
   googleTasksEnabled: process.env.EXPO_PUBLIC_GOOGLE_TASKS_ENABLED?.trim() === 'true',
+  /**
+   * Personalidad de Sui: reacciones de ánimo a logros reales. Encendida por
+   * defecto porque es aditiva y apagable desde Ajustes; el flag permite
+   * retirarla entera sin tocar pantallas si en QA se siente de más.
+   */
+  suiPersonalityEnabled: process.env.EXPO_PUBLIC_SUI_PERSONALITY_DISABLED?.trim() !== 'true',
 } as const;
 
 export const isProductionEnvironment = PRODUCT_CONFIG.environment === 'production';

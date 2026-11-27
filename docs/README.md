@@ -36,6 +36,8 @@ define interfaz; ADR más reciente define decisión técnica.
 - [Seguridad](explanation/seguridad.md): secretos, rules, App Check, CORS y cabeceras.
 - [Triagear hallazgos de secretos](how-to/triage-de-secretos.md)
 - [Chat](explanation/chatbot.md)
+- [Personalidad de Sui](product/PERSONALIDAD_SUI.md): expresión y reacciones de
+  la mascota, con las poses y guardas de marca.
 - [Privacidad y crisis](explanation/privacy-and-crisis.md)
 - [Ejemplo crisis config NI-ES](reference/examples/crisis-config.json)
 

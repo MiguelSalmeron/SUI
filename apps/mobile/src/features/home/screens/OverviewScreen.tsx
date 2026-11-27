@@ -59,6 +59,8 @@ import { TodayPlanCard } from '../components/TodayPlanCard';
 import { SuiBubble } from '../components/SuiBubble';
 import { useSuiContext } from '../hooks/useSuiContext';
 import { useFirstRunSpotlight } from '../hooks/useFirstRunSpotlight';
+import { useSuiReactions } from '@/shared/events/useSuiReactions';
+import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { buildDayPlan, type PlanStep } from '../model/dayPlan';
 
 type OverviewNavigation = CompositeNavigationProp<
@@ -192,6 +194,13 @@ export const OverviewScreen = () => {
     });
   }, [goals, habits, now, adaptive, planning.checkIn, planning.blocks, todayKey]);
   const bubble = useSuiContext({ goals, habits, timelineItems, dayPlan, now }, localLoaded);
+  // En Inicio no hay streaming de chat, así que la guarda de voz siempre pasa;
+  // lo que sí manda es el switch de Ajustes y el flag de producto.
+  const personalityEnabled = useSettingsStore((s) => s.suiPersonalityEnabled);
+  useSuiReactions({
+    enabled: personalityEnabled && PRODUCT_CONFIG.suiPersonalityEnabled,
+    streaming: false,
+  });
 
   const openBubble = async () => {
     if (!bubble.context || openingChat.current) return;

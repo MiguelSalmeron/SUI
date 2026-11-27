@@ -36,6 +36,7 @@ import { pomodoro } from './messages/pomodoro';
 import { progress } from './messages/progress';
 import { achievement } from './messages/achievement';
 import { common } from './messages/common';
+import { sui } from './messages/sui';
 
 export const translations = {
   es: {
@@ -69,6 +70,7 @@ export const translations = {
     ...progress.es,
     ...achievement.es,
     ...common.es,
+    ...sui.es,
   },
   en: {
     ...loading.en,
@@ -101,6 +103,7 @@ export const translations = {
     ...progress.en,
     ...achievement.en,
     ...common.en,
+    ...sui.en,
   },
 } as const;
 

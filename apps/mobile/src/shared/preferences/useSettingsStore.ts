@@ -10,6 +10,11 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 
 export interface SettingsState {
   contextualHomeEnabled: boolean;
+  /**
+   * Sui reacciona a tus logros con gestos cortos. Por defecto sí: es cálido y
+   * discreto. Apagarlo deja la app igual, sin mensaje de pena.
+   */
+  suiPersonalityEnabled: boolean;
   /** Recordatorio nocturno local habilitado. */
   notificationsEnabled: boolean;
   /** Tamaño de fuente aplicado a la escala tipográfica global */
@@ -28,6 +33,7 @@ export interface SettingsState {
 
   // Actions
   setContextualHomeEnabled: (enabled: boolean) => void;
+  setSuiPersonalityEnabled: (enabled: boolean) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setFontSize: (size: FontSize) => void;
   setLanguage: (lang: LanguagePreference) => void;
@@ -47,6 +53,7 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       contextualHomeEnabled: true,
+      suiPersonalityEnabled: true,
       notificationsEnabled: false,
       fontSize: 'medium',
       // Default de producto: instalación limpia arranca en español y claro.
@@ -59,6 +66,7 @@ export const useSettingsStore = create<SettingsState>()(
 
       setNotificationsEnabled: (enabled) => set({ notificationsEnabled: enabled }),
       setContextualHomeEnabled: (contextualHomeEnabled) => set({ contextualHomeEnabled }),
+      setSuiPersonalityEnabled: (suiPersonalityEnabled) => set({ suiPersonalityEnabled }),
       setFontSize: (fontSize) => set({ fontSize }),
       setLanguage: (language) => set({ language }),
       setMirrorGoalsEnabled: (mirrorGoalsEnabled) => set({ mirrorGoalsEnabled }),

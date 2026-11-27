@@ -45,8 +45,11 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
     return () => subscription.remove();
   }, []);
 
+  // `curious` es atención, no gesto: respira como el reposo para no quedar tieso.
   const idleActive =
-    animate && active && (controlledPose === 'idle' || controlledPose === 'listen');
+    animate &&
+    active &&
+    (controlledPose === 'idle' || controlledPose === 'listen' || controlledPose === 'curious');
 
   useEffect(() => {
     if (!idleActive) return;
@@ -191,6 +194,8 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
     const changed = lastSpeakSignal.current !== speakSignal;
     lastSpeakSignal.current = speakSignal;
     const enteredWarm = lastGesturePose.current !== 'warm' && controlledPose === 'warm';
+    const enteredCheer = lastGesturePose.current !== 'cheer' && controlledPose === 'cheer';
+    const enteredNod = lastGesturePose.current !== 'nod' && controlledPose === 'nod';
     lastGesturePose.current = controlledPose;
     if (!animate || !active) return;
     const timing = (value: Animated.Value, toValue: number, duration: number) =>
@@ -211,6 +216,22 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
           isInteraction: false,
         }),
       ]);
+    } else if (enteredCheer) {
+      // Fiesta breve: un rebote con asentamiento, nunca un loop.
+      squash.setValue(0.5);
+      pulse.setValue(0.8);
+      gesture = Animated.parallel([
+        Animated.spring(squash, {
+          toValue: 0,
+          ...MOTION.springs.bounce,
+          useNativeDriver: Platform.OS !== 'web',
+          isInteraction: false,
+        }),
+        timing(pulse, 0, MOTION.durations.gentle),
+      ]);
+    } else if (enteredNod) {
+      // Asentir: un cabeceo corto y de vuelta, sin tocar la respiración.
+      gesture = Animated.sequence([timing(squash, 0.35, 120), timing(squash, 0, 220)]);
     } else if (enteredWarm) {
       squash.setValue(0.4);
       pulse.setValue(1);
@@ -234,7 +255,16 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
     };
   }, [animate, active, controlledPose, speakSignal, squash, pulse]);
 
-  const poseOffset = controlledPose === 'listen' ? -1 : controlledPose === 'concern' ? 1 : 0;
+  const poseOffset =
+    controlledPose === 'listen'
+      ? -1
+      : controlledPose === 'concern'
+        ? 1
+        : controlledPose === 'nod'
+          ? 2
+          : controlledPose === 'shy'
+            ? 3
+            : 0;
   const haloOpacity =
     controlledPose === 'think' || controlledPose === 'read' || controlledPose === 'concern'
       ? 0
@@ -242,7 +272,13 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
         ? 0.2
         : controlledPose === 'listen'
           ? 0.18
-          : 0.14;
+          : controlledPose === 'cheer'
+            ? 0.24
+            : controlledPose === 'curious'
+              ? 0.19
+              : controlledPose === 'shy'
+                ? 0.16
+                : 0.14;
 
   return (
     <View
