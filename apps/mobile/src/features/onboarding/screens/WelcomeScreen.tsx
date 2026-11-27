@@ -13,6 +13,7 @@ import {
 } from '@/shared/theme/theme';
 import { SuiDoodle, type SuiDoodleVariant } from '@/shared/ui/SuiDoodle';
 import { SuiMark } from '@/shared/ui/SuiMark';
+import { PhotoBand } from '@/shared/ui/PhotoBand';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { MOTION } from '@/shared/ui/motion/motionTokens';
 import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
@@ -217,6 +218,13 @@ export const WelcomeScreen = ({ navigation }: Props) => {
                 <OnboardingEntrance delay={90}>
                   <Text style={styles.title}>{t('brand.tagline')}</Text>
                   <Text style={styles.subtitle}>{t('welcome.subtitle')}</Text>
+                </OnboardingEntrance>
+                <OnboardingEntrance delay={150}>
+                  <PhotoBand
+                    source={require('../../../../assets/photos/welcome-hero.jpg')}
+                    caption={t('welcome.photoCaption')}
+                    height={160}
+                  />
                 </OnboardingEntrance>
                 <IntentionPicker
                   selected={selectedIntention}

@@ -15,8 +15,9 @@ jest.mock('@/shared/theme/theme', () => {
     useAppTheme: () => ({
       scheme: 'dark',
       colors: leaf,
-      radius: { full: 999, xl: 16 },
+      radius: { full: 999, xl: 16, lg: 16 },
       type: textStyle,
+      elevation: { soft: {} },
     }),
   };
 });

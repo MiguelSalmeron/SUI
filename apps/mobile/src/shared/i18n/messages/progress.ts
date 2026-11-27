@@ -2,6 +2,7 @@ export const progress = {
   es: {
     'progress.title': 'Progreso',
     'progress.subtitle': 'Una mirada clara a lo que has construido.',
+    'progress.photoCaption': 'Constancia amable, no perfección.',
     'progress.goals': 'Metas',
     'progress.habits': 'Hábitos',
     'progress.streak': 'Racha',
@@ -32,6 +33,7 @@ export const progress = {
   en: {
     'progress.title': 'Progress',
     'progress.subtitle': 'A clear view of what you have built.',
+    'progress.photoCaption': 'Gentle consistency, not perfection.',
     'progress.goals': 'Goals',
     'progress.habits': 'Habits',
     'progress.streak': 'Streak',

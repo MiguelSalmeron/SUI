@@ -90,7 +90,13 @@ export const AppNavigator = () => {
           <Stack.Screen
             name="Chat"
             component={ChatScreen}
-            options={{ ...standardHeader, title: 'Sui', headerBackTitle: t('nav.backHome') }}
+            options={{
+              ...standardHeader,
+              title: 'Sui',
+              headerBackTitle: t('nav.backHome'),
+              animation: 'fade_from_bottom',
+              animationDuration: 260,
+            }}
           />
           <Stack.Screen
             name="Pomodoro"
@@ -99,6 +105,8 @@ export const AppNavigator = () => {
               ...standardHeader,
               title: t('pomodoro.title'),
               headerBackTitle: t('nav.backHome'),
+              animation: 'fade_from_bottom',
+              animationDuration: 260,
             }}
           />
           <Stack.Screen

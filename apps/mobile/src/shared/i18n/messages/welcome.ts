@@ -12,6 +12,7 @@ export const welcome = {
     'welcome.localStart': 'Empezar sin cuenta',
 
     'welcome.subtitle': 'Metas, hábitos y tiempo con más claridad.',
+    'welcome.photoCaption': 'Tu constancia también se ve en lo cotidiano.',
     'welcome.create': 'Crear cuenta',
     'welcome.login': 'Ya tengo cuenta',
     'welcome.local': 'Continuar sin cuenta',
@@ -46,6 +47,7 @@ export const welcome = {
     'welcome.localStart': 'Start without an account',
 
     'welcome.subtitle': 'Goals, habits, and time with greater clarity.',
+    'welcome.photoCaption': 'Your consistency also shows in everyday moments.',
     'welcome.create': 'Create account',
     'welcome.login': 'I have an account',
     'welcome.local': 'Continue without account',

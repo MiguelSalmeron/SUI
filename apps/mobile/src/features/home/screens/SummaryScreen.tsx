@@ -10,6 +10,7 @@ import {
   useAppTheme,
 } from '@/shared/theme/theme';
 import { ScreenIntro } from '@/shared/ui/ScreenIntro';
+import { PhotoBand } from '@/shared/ui/PhotoBand';
 import {
   buildWeeklyView,
   getAchievements,
@@ -141,6 +142,12 @@ export const SummaryScreen = () => {
       </View>
 
       <AchievementGrid achievements={achievements} />
+
+      <PhotoBand
+        source={require('../../../../assets/photos/calma-band.jpg')}
+        caption={t('progress.photoCaption')}
+        height={160}
+      />
     </ScrollView>
   );
 };

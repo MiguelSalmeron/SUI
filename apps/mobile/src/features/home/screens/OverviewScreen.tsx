@@ -7,9 +7,10 @@ import {
   usePlanningStore,
 } from '@/features/planning/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   AppState,
   FlatList,
   ScrollView,
@@ -46,6 +47,9 @@ import { localDateKey, useProductivityStore } from '@/shared/domain/productivity
 import type { MainTabParamList, RootStackParamList } from '@/shared/navigation/types';
 import { SuiDoodle } from '@/shared/ui/SuiDoodle';
 import { SuiMist } from '@/shared/ui/SuiMist';
+import { PhotoBand } from '@/shared/ui/PhotoBand';
+import { Reveal } from '@/shared/ui/Reveal';
+import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useI18n } from '@/shared/i18n/i18n';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { FirstRunSpotlight } from '../components/FirstRunSpotlight';
@@ -147,6 +151,24 @@ export const OverviewScreen = () => {
   const progress = actionableItems.length
     ? Math.round((completedCount / actionableItems.length) * 100)
     : 0;
+  // La barra se llena al abrir en vez de aparecer ya cargada; con Reduce Motion
+  // salta directo al valor para no animar por gusto.
+  const reduceMotion = useReduceMotion();
+  const progressAnim = useRef(new Animated.Value(progress)).current;
+  useEffect(() => {
+    progressAnim.stopAnimation();
+    if (reduceMotion !== false) {
+      progressAnim.setValue(progress);
+      return;
+    }
+    const animation = Animated.timing(progressAnim, {
+      toValue: progress,
+      duration: 600,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [progress, progressAnim, reduceMotion]);
   const dayPlan = useMemo(() => {
     // El check-in del día (energía + minutos) recorta el plan en ambos modos:
     // en adaptivo se recortan los bloques de hoy; en modo libre pasa a
@@ -267,41 +289,47 @@ export const OverviewScreen = () => {
               />
             ) : null}
             {emptyState ? (
-              <View style={styles.firstRunCard}>
-                <SuiDoodle variant="sprout" size={72} color={colors.primary} />
-                <Text style={styles.firstRunTitle}>
-                  {spotlight.userIntention === 'habit'
-                    ? t('onboarding.intentions.habit')
-                    : spotlight.userIntention === 'goal'
-                      ? t('onboarding.intentions.goal')
-                      : t('home.emptyTitle')}
-                </Text>
-                <Text style={styles.firstRunBody}>
-                  {spotlight.userIntention === 'habit'
-                    ? t('onboarding.intentions.habitDesc')
-                    : spotlight.userIntention === 'goal'
-                      ? t('onboarding.intentions.goalDesc')
-                      : t('home.emptyBody')}
-                </Text>
-                <View style={styles.firstRunActions}>
-                  <TouchableOpacity
-                    style={styles.firstRunPrimary}
-                    onPress={() => navigation.navigate('Goals', { create: true })}
-                    accessibilityRole="button"
-                  >
-                    <Ionicons name="flag-outline" size={18} color={colors.onPrimary} />
-                    <Text style={styles.firstRunPrimaryText}>{t('home.firstGoal')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.firstRunSecondary}
-                    onPress={() => navigation.navigate('Habits', { create: true })}
-                    accessibilityRole="button"
-                  >
-                    <Ionicons name="repeat" size={18} color={colors.secondary} />
-                    <Text style={styles.firstRunSecondaryText}>{t('home.firstHabit')}</Text>
-                  </TouchableOpacity>
+              <Reveal>
+                <PhotoBand
+                  source={require('../../../../assets/photos/inicio-band.jpg')}
+                  caption={t('home.photoCaption')}
+                />
+                <View style={styles.firstRunCard}>
+                  <SuiDoodle variant="sprout" size={72} color={colors.primary} />
+                  <Text style={styles.firstRunTitle}>
+                    {spotlight.userIntention === 'habit'
+                      ? t('onboarding.intentions.habit')
+                      : spotlight.userIntention === 'goal'
+                        ? t('onboarding.intentions.goal')
+                        : t('home.emptyTitle')}
+                  </Text>
+                  <Text style={styles.firstRunBody}>
+                    {spotlight.userIntention === 'habit'
+                      ? t('onboarding.intentions.habitDesc')
+                      : spotlight.userIntention === 'goal'
+                        ? t('onboarding.intentions.goalDesc')
+                        : t('home.emptyBody')}
+                  </Text>
+                  <View style={styles.firstRunActions}>
+                    <TouchableOpacity
+                      style={styles.firstRunPrimary}
+                      onPress={() => navigation.navigate('Goals', { create: true })}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="flag-outline" size={18} color={colors.onPrimary} />
+                      <Text style={styles.firstRunPrimaryText}>{t('home.firstGoal')}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.firstRunSecondary}
+                      onPress={() => navigation.navigate('Habits', { create: true })}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="repeat" size={18} color={colors.secondary} />
+                      <Text style={styles.firstRunSecondaryText}>{t('home.firstHabit')}</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
+              </Reveal>
             ) : (
               <>
                 {seededItems.length > 0 ? (
@@ -338,65 +366,79 @@ export const OverviewScreen = () => {
                     onStart={() => focusStep(dayPlan[0]!)}
                   />
                 ) : null}
-                <View style={styles.planShell}>
-                  <SuiMist />
-                  {!adaptive ? (
-                    <TodayPlanCard
-                      steps={dayPlan}
-                      focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
-                      onFocus={focusStep}
-                      onOpen={openStep}
-                      onCreateGoal={() => navigation.navigate('Goals', { create: true })}
-                      onFreeFocus={() => {
-                        usePomodoroStore.getState().setFocusTarget(null);
-                        navigation.navigate('Pomodoro');
-                      }}
-                    />
-                  ) : null}
-                </View>
-                <TouchableOpacity
-                  style={styles.progressCard}
-                  onPress={() => navigation.navigate('Progress')}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('home.progressAccessibility', { progress })}
-                  accessibilityHint={t('home.progressHint')}
-                >
-                  <View style={styles.progressHeader}>
-                    <View>
-                      <Text style={styles.progressLabel}>{t('home.dailyProgress')}</Text>
-                      <Text style={styles.progressCount}>
-                        {actionableItems.length
-                          ? t('home.completedCount', {
-                              done: completedCount,
-                              total: actionableItems.length,
-                            })
-                          : t('home.noPending')}
-                      </Text>
+                <Reveal delay={40}>
+                  <View style={styles.planShell}>
+                    <SuiMist />
+                    {!adaptive ? (
+                      <TodayPlanCard
+                        steps={dayPlan}
+                        focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
+                        onFocus={focusStep}
+                        onOpen={openStep}
+                        onCreateGoal={() => navigation.navigate('Goals', { create: true })}
+                        onFreeFocus={() => {
+                          usePomodoroStore.getState().setFocusTarget(null);
+                          navigation.navigate('Pomodoro');
+                        }}
+                      />
+                    ) : null}
+                  </View>
+                </Reveal>
+                <Reveal delay={120}>
+                  <TouchableOpacity
+                    style={styles.progressCard}
+                    onPress={() => navigation.navigate('Progress')}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('home.progressAccessibility', { progress })}
+                    accessibilityHint={t('home.progressHint')}
+                  >
+                    <View style={styles.progressHeader}>
+                      <View>
+                        <Text style={styles.progressLabel}>{t('home.dailyProgress')}</Text>
+                        <Text style={styles.progressCount}>
+                          {actionableItems.length
+                            ? t('home.completedCount', {
+                                done: completedCount,
+                                total: actionableItems.length,
+                              })
+                            : t('home.noPending')}
+                        </Text>
+                      </View>
+                      <Text style={styles.progressPercent}>{progress}%</Text>
                     </View>
-                    <Text style={styles.progressPercent}>{progress}%</Text>
-                  </View>
-                  <View style={styles.progressTrack}>
-                    <View style={[styles.progressFill, { width: `${progress}%` }]} />
-                  </View>
-                  <View style={styles.statsRow}>
-                    <View style={[styles.statItem, styles.streakChip]}>
-                      <Ionicons name="flame" size={16} color={colors.onFlameContainer} />
-                      <Text style={[styles.statValue, styles.streakText]}>{streak}</Text>
-                      <Text style={[styles.statLabel, styles.streakText]}>
-                        {streak === 1 ? t('home.streakDay') : t('home.streakDays')}
-                      </Text>
+                    <View style={styles.progressTrack}>
+                      <Animated.View
+                        style={[
+                          styles.progressFill,
+                          {
+                            width: progressAnim.interpolate({
+                              inputRange: [0, 100],
+                              outputRange: ['0%', '100%'],
+                            }),
+                          },
+                        ]}
+                      />
                     </View>
-                    <View style={[styles.statItem, styles.xpChip]}>
-                      <Ionicons name="sparkles" size={15} color={colors.onPrimaryContainer} />
-                      <Text style={[styles.statValue, styles.xpText]}>{totalXp}</Text>
-                      <Text style={[styles.statLabel, styles.xpText]}>{t('home.totalXp')}</Text>
+                    <View style={styles.statsRow}>
+                      <View style={[styles.statItem, styles.streakChip]}>
+                        <Ionicons name="flame" size={16} color={colors.onFlameContainer} />
+                        <Text style={[styles.statValue, styles.streakText]}>{streak}</Text>
+                        <Text style={[styles.statLabel, styles.streakText]}>
+                          {streak === 1 ? t('home.streakDay') : t('home.streakDays')}
+                        </Text>
+                      </View>
+                      <View style={[styles.statItem, styles.xpChip]}>
+                        <Ionicons name="sparkles" size={15} color={colors.onPrimaryContainer} />
+                        <Text style={[styles.statValue, styles.xpText]}>{totalXp}</Text>
+                        <Text style={[styles.statLabel, styles.xpText]}>{t('home.totalXp')}</Text>
+                      </View>
                     </View>
-                  </View>
-                  <View style={styles.progressLink}>
-                    <Text style={styles.progressLinkText}>{t('home.viewProgress')}</Text>
-                    <Ionicons name="chevron-forward" size={17} color={colors.primary} />
-                  </View>
-                </TouchableOpacity>
+                    <View style={styles.progressLink}>
+                      <Text style={styles.progressLinkText}>{t('home.viewProgress')}</Text>
+                      <Ionicons name="chevron-forward" size={17} color={colors.primary} />
+                    </View>
+                  </TouchableOpacity>
+                </Reveal>
                 <PomodoroCard onPress={() => navigation.navigate('Pomodoro')} />
                 <View style={styles.sectionHeader}>
                   <Text style={styles.sectionTitle}>{t('home.agenda')}</Text>
