@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
-import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
+import { AppTheme, SCREEN_MAX_CONTENT_WIDTH, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { MAX_INPUT_CHARS } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 
@@ -107,9 +107,12 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
   );
 };
 
-const createStyles = ({ colors, type }: AppTheme) =>
+const createStyles = ({ colors, type, scheme }: AppTheme) =>
   StyleSheet.create({
     wrapper: {
+      width: '100%',
+      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      alignSelf: 'center',
       paddingHorizontal: SPACING.md,
       paddingTop: SPACING.sm,
       paddingBottom: SPACING.sm,
@@ -119,9 +122,9 @@ const createStyles = ({ colors, type }: AppTheme) =>
       flexDirection: 'row',
       alignItems: 'flex-end',
       gap: SPACING.sm,
-      backgroundColor: colors.surfaceContainerHigh,
-      borderWidth: 1,
-      borderColor: colors.outlineVariant,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 1,
+      borderColor: scheme === 'dark' ? colors.outlineVariant : colors.surfaceContainerHigh,
       borderRadius: 9999,
       paddingLeft: SPACING.md,
       paddingRight: SPACING.xs,

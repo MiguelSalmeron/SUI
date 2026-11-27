@@ -3,7 +3,6 @@ import { hasActivePomodoroSession, usePomodoroStore } from '@/features/pomodoro/
 import type { ChatPlanResult } from '@/shared/domain/productivity/public';
 import {
   useCallback,
-  useId,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -39,7 +38,6 @@ import { ChatMessage } from '../components/ChatMessage';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import { SuiMist } from '@/shared/ui/SuiMist';
 import { Ionicons } from '@/shared/ui/Ionicons';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useSuiPresence } from '../hooks/useSuiPresence';
 import { SuiDock, POSES } from '../components/SuiDock';
 import { activityForProfile, deriveChatPhase } from '../model/chatActivity';
@@ -108,7 +106,6 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const glowId = useId().replace(/:/g, '');
   const styles = useMemo(() => createStyles(theme), [theme]);
   const messages = useChatStore((s) => s.messages);
   const streamingId = useChatStore((s) => s.streamingId);
@@ -642,22 +639,6 @@ export const ChatScreen = ({ navigation, route }: Props) => {
             <View style={styles.heroShell}>
               <SuiMist />
               <View style={styles.heroCard}>
-                <Svg
-                  pointerEvents="none"
-                  accessible={false}
-                  style={StyleSheet.absoluteFill}
-                  width="100%"
-                  height="100%"
-                >
-                  <Defs>
-                    <RadialGradient id={`${glowId}-flame`} cx="100%" cy="0%" rx="60%" ry="50%">
-                      <Stop offset="0" stopColor={theme.colors.flame} stopOpacity={0.22} />
-                      <Stop offset="0.55" stopColor={theme.colors.flame} stopOpacity={0.08} />
-                      <Stop offset="1" stopColor={theme.colors.flame} stopOpacity={0} />
-                    </RadialGradient>
-                  </Defs>
-                  <Rect width="100%" height="100%" fill={`url(#${glowId}-flame)`} />
-                </Svg>
                 <SuiAnimatedMark size={56} pose={POSES[presence]} speakSignal={speakSignal} />
                 <Text style={styles.emptyTitle}>{t('chat.hello')}</Text>
                 <Text style={styles.emptyText}>{t('chat.empty')}</Text>
@@ -674,13 +655,20 @@ export const ChatScreen = ({ navigation, route }: Props) => {
                     handleDraftChange(suggestion.prompt);
                     requestAnimationFrame(() => inputRef.current?.focus());
                   }}
+                  activeOpacity={0.85}
                   accessibilityRole="button"
                 >
-                  <View style={styles.suggestionIcon}>
-                    <Ionicons name={suggestion.icon} size={18} color={theme.colors.primary} />
+                  <View style={styles.suggestionHeader}>
+                    <View style={styles.suggestionIcon}>
+                      <Ionicons name={suggestion.icon} size={16} color={theme.colors.primary} />
+                    </View>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {suggestion.label}
+                    </Text>
                   </View>
-                  <Text style={styles.cardTitle}>{suggestion.label}</Text>
-                  <Text style={styles.cardDescription}>{suggestion.description}</Text>
+                  <Text style={styles.cardDescription} numberOfLines={2}>
+                    {suggestion.description}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -815,16 +803,13 @@ const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
     heroCard: {
       alignItems: 'center',
       gap: SPACING.sm,
-      backgroundColor: colors.heroSurface,
-      borderRadius: radius.xl,
-      ...elevation.soft,
-      padding: SPACING.lg,
-      overflow: 'hidden',
+      paddingVertical: SPACING.xl,
+      paddingHorizontal: SPACING.lg,
     },
     emptySuggestion: {
       width: '48%',
       flexGrow: 1,
-      minHeight: 92,
+      minHeight: 88,
       gap: SPACING.xs,
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
@@ -834,15 +819,20 @@ const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
       padding: SPACING.md,
     },
     compactSuggestion: { width: '100%' },
+    suggestionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.sm,
+    },
     suggestionIcon: {
-      width: 32,
-      height: 32,
+      width: 28,
+      height: 28,
       borderRadius: radius.full,
       backgroundColor: colors.primaryContainer,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    cardTitle: { ...type.labelLg, color: colors.onSurface },
+    cardTitle: { ...type.labelLg, color: colors.onSurface, flexShrink: 1 },
     cardDescription: { ...type.bodySm, color: colors.onSurfaceVariant },
     listContent: {
       width: '100%',
@@ -862,13 +852,13 @@ const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
     },
     emptyTitle: {
       ...type.brandDisplaySm,
-      color: colors.onHeroSurface,
+      color: colors.onSurface,
       textAlign: 'center',
       marginBottom: SPACING.sm,
     },
     emptyText: {
       ...type.bodyMd,
-      color: colors.onHeroSurfaceVariant,
+      color: colors.onSurfaceVariant,
       textAlign: 'center',
       marginBottom: SPACING.md,
     },
@@ -878,7 +868,13 @@ const createStyles = ({ colors, type, radius, elevation, scheme }: AppTheme) =>
       textAlign: 'center',
       opacity: 0.8,
     },
-    quickRow: { flexGrow: 0, flexShrink: 0 },
+    quickRow: {
+      flexGrow: 0,
+      flexShrink: 0,
+      width: '100%',
+      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      alignSelf: 'center',
+    },
     quickContent: { paddingHorizontal: SPACING.md, gap: SPACING.sm },
     suggestions: {
       width: '100%',
