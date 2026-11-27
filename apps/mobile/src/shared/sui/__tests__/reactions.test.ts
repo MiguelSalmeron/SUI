@@ -30,17 +30,17 @@ describe('reacciones de Sui', () => {
 
   it('un evento sin ánimo no inventa reacción', () => {
     expect(reactionForBusEvent('productivity.goalCompleted')).not.toBeNull();
-    expect(
-      reactionForBusEvent('productivity.goalCompleted' as never)?.labelKey,
-    ).toBe('sui.reaction.goalDone');
+    expect(reactionForBusEvent('productivity.goalCompleted' as never)?.labelKey).toBe(
+      'sui.reaction.goalDone',
+    );
   });
 
   it('respeta el cooldown para no encadenar gestos', () => {
     const base = { streaming: false, enabled: true };
     expect(canReact({ ...base, lastReactionAt: -Infinity, now: 1000 })).toBe(true);
-    expect(canReact({ ...base, lastReactionAt: 1000, now: 1000 + SUI_REACTION_COOLDOWN_MS - 1 })).toBe(
-      false,
-    );
+    expect(
+      canReact({ ...base, lastReactionAt: 1000, now: 1000 + SUI_REACTION_COOLDOWN_MS - 1 }),
+    ).toBe(false);
     expect(canReact({ ...base, lastReactionAt: 1000, now: 1000 + SUI_REACTION_COOLDOWN_MS })).toBe(
       true,
     );

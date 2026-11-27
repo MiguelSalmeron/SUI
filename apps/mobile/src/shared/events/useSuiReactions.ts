@@ -2,13 +2,22 @@
  * Puente entre los logros reales y el ánimo de Sui.
  *
  * Escucha el mismo bus que ya dispara las celebraciones (`appEventBus`), pero
- * sólo para el gesto de la mascota: no toca el toast, no duplica telemetría y
- * no escribe datos. Las guardas viven en `reactions.ts`, que es puro y testeable.
+ * sólo para el gesto de la mascota: no toca el toast, no duplica telemetría.
+ * Las guardas viven en `reactions.ts`, que es puro y testeable.
+ *
+ * Además guarda el hecho en la memoria corta de Inicio (`onCompleted`), para
+ * que mañana Sui pueda reconocer lo que se cerró ayer. El callback es opcional:
+ * quien no quiera memoria sólo pasa `enabled`.
  */
 
 import { useEffect, useRef } from 'react';
 import { appEventBus } from './appEventBus';
-import { canReact, reactionForBusEvent, SUI_REACTION_EVENTS } from '@/shared/sui/reactions';
+import {
+  canReact,
+  reactionForBusEvent,
+  SUI_REACTION_EVENTS,
+  type SuiReactionEvent,
+} from '@/shared/sui/reactions';
 import { useSuiMoodStore } from '@/shared/sui/suiMoodStore';
 
 interface Options {
@@ -16,12 +25,16 @@ interface Options {
   enabled: boolean;
   /** Sui está hablando o esperando: festejar encima de eso compite con su voz. */
   streaming: boolean;
+  /** Se llama con cada logro real, haya o no gesto. Útil para la memoria. */
+  onCompleted?: (event: SuiReactionEvent) => void;
 }
 
-export const useSuiReactions = ({ enabled, streaming }: Options): void => {
+export const useSuiReactions = ({ enabled, streaming, onCompleted }: Options): void => {
   // En un ref para no re-suscribir el bus en cada cambio de estado del chat.
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
+  const completedRef = useRef(onCompleted);
+  completedRef.current = onCompleted;
 
   useEffect(() => {
     if (!enabled) {
@@ -31,6 +44,7 @@ export const useSuiReactions = ({ enabled, streaming }: Options): void => {
     const lastReactionAt = { current: -Infinity };
     const offs = SUI_REACTION_EVENTS.map((event) =>
       appEventBus.on(event, () => {
+        completedRef.current?.(event);
         const reaction = reactionForBusEvent(event);
         const now = Date.now();
         if (

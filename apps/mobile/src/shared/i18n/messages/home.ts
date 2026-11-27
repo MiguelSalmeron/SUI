@@ -15,6 +15,15 @@ export const home = {
     'home.bubble.openLabel': 'Sui: {message}',
     'home.bubble.openHint': 'Abre chat con un borrador editable. No envía el mensaje.',
     'home.bubble.dismiss': 'Ocultar sugerencias de Sui por hoy',
+    'home.bubble.regreso': 'Qué bueno verte. Seguimos donde lo dejaste, sin apuro.',
+    'home.bubble.memoria': 'Ayer cerraste {title}. ¿Le seguimos?',
+    'home.bubble.racha': 'Llevás {count} días. Eso ya es tuyo.',
+    'home.bubble.draft.regreso':
+      'Volví después de unos días y quiero retomar sin presión. ¿Con qué paso pequeño arranco?',
+    'home.bubble.draft.memoria':
+      'Ayer cerré {title}. Quiero seguir con eso hoy, a mi ritmo. ¿Cuál sería el próximo paso?',
+    'home.bubble.draft.racha':
+      'Llevo {count} días de racha. Quiero mantenerla sin exigirme de más. ¿Qué paso pequeño me conviene hoy?',
     'home.bubble.draftErrorTitle': 'Borrador sin guardar',
     'home.bubble.draftError':
       'No se pudo guardar tu borrador. Tocá la sugerencia para probar de nuevo.',
@@ -100,6 +109,15 @@ export const home = {
     'home.bubble.openLabel': 'Sui: {message}',
     'home.bubble.openHint': 'Opens chat with an editable draft. Does not send the message.',
     'home.bubble.dismiss': 'Hide Sui suggestions for today',
+    'home.bubble.regreso': 'Good to see you. Picking up where you left off, no rush.',
+    'home.bubble.memoria': 'Yesterday you finished {title}. Keep going?',
+    'home.bubble.racha': '{count} days in. That is yours now.',
+    'home.bubble.draft.regreso':
+      'I came back after a few days and want to restart without pressure. What small step could I take?',
+    'home.bubble.draft.memoria':
+      'Yesterday I finished {title}. I want to keep going today, at my own pace. What would the next step be?',
+    'home.bubble.draft.racha':
+      'I have a {count}-day streak. I want to keep it without pushing too hard. What small step fits today?',
     'home.bubble.draftErrorTitle': 'Draft not saved',
     'home.bubble.draftError': 'Could not save your draft. Tap the suggestion to try again.',
     'home.spotlight.agendaTitle': 'Your focus today',

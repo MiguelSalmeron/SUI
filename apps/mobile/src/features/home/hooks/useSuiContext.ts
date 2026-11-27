@@ -6,9 +6,11 @@ import {
   isRestDay,
   useAccountabilityStore,
 } from '@/features/accountability/public';
-import { localDateKey } from '@/shared/domain/productivity/pure';
+import { localDateKey, useProductivityStore } from '@/shared/domain/productivity/public';
 import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { selectSuiContext, type SuiContext, type SuiContextInput } from '../model/suiContext';
+import { selectMemorySignal, type SuiMemory, type SuiMemorySignal } from '@/shared/sui/suiMemory';
+import { loadSuiMemory, rememberSuiVisit } from '@/shared/sui/suiMemoryStore';
 import {
   canShowSuiBubble,
   dismissSuiBubble,
@@ -30,9 +32,37 @@ export const useSuiContext = (input: SuiContextInput, loaded: boolean) => {
   const revision = useRef(0);
   const dayKey = localDateKey(input.now);
   const { goals, habits, timelineItems, dayPlan, now } = input;
+  const [memory, setMemory] = useState<SuiMemory | null>(null);
+
+  // La memoria se lee una vez al enfocar: es barata y no debe re-leerse en cada
+  // render de la agenda. Se marca la visita DESPUÉS de leer, para que el saludo
+  // de regreso se calcule contra el día anterior y no contra hoy mismo.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void loadSuiMemory(now)
+        .then((saved) => {
+          if (!active) return;
+          setMemory(saved);
+          void rememberSuiVisit(now).catch(() => undefined);
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, [now]),
+  );
+
+  // La racha vive en el store de productividad; la memoria sólo la recuerda
+  // para poder mencionarla cuando el sujeto ya no está a la vista.
+  const streak = useProductivityStore((state) => state.streak);
+  const memorySignal: SuiMemorySignal = useMemo(
+    () => (memory ? selectMemorySignal(memory, dayKey, streak) : null),
+    [memory, dayKey, streak],
+  );
   const candidate = useMemo(
-    () => selectSuiContext({ goals, habits, timelineItems, dayPlan, now }),
-    [goals, habits, timelineItems, dayPlan, now],
+    () => selectSuiContext({ goals, habits, timelineItems, dayPlan, now, memorySignal }),
+    [goals, habits, timelineItems, dayPlan, now, memorySignal],
   );
   const allowed =
     focused &&

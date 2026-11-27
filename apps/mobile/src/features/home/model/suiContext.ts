@@ -2,8 +2,10 @@ import { localDateKey } from '@/shared/domain/productivity/pure';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import type { Goal, Habit, TimelineItem } from '@/shared/types/models';
 import type { PlanStep } from './dayPlan';
+import type { SuiMemorySignal } from '@/shared/sui/suiMemory';
 
-export type SuiContextKind = 'carga_alta' | 'oportunidad' | 'celebracion';
+export type SuiContextKind =
+  'carga_alta' | 'oportunidad' | 'celebracion' | 'regreso' | 'memoria' | 'racha';
 
 export interface SuiContext {
   kind: SuiContextKind;
@@ -18,6 +20,8 @@ export interface SuiContextInput {
   timelineItems: readonly TimelineItem[];
   dayPlan: readonly PlanStep[];
   now: Date;
+  /** Memoria corta ya resuelta por `selectMemorySignal`; manda sobre el resto. */
+  memorySignal?: SuiMemorySignal;
 }
 
 const context = (kind: SuiContextKind, values: SuiContext['values']): SuiContext => ({
@@ -33,8 +37,25 @@ export const selectSuiContext = ({
   timelineItems,
   dayPlan,
   now,
+  memorySignal,
 }: SuiContextInput): SuiContext | null => {
   if ((!goals.length && !habits.length) || !Number.isFinite(now.getTime())) return null;
+
+  // El vínculo manda: si Sui tiene algo que reconocer (volviste, cerraste algo
+  // ayer, hay racha), eso vale más que empujar la próxima tarea de hoy.
+  if (memorySignal?.kind === 'back') {
+    return context('regreso', { days: memorySignal.days });
+  }
+  if (memorySignal?.kind === 'yesterday') {
+    return context('memoria', {
+      title: memorySignal.title,
+      kind: memorySignal.completedKind,
+    });
+  }
+  if (memorySignal?.kind === 'streak') {
+    return context('racha', { count: memorySignal.streak });
+  }
+
   const today = localDateKey(now);
   const subjects = new Map<string, Goal | Habit>([
     ...goals.map((goal) => [`goal:${goal.id}`, goal] as const),

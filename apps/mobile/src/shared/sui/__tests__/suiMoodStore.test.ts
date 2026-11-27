@@ -1,6 +1,10 @@
 import { useSuiMoodStore } from '../suiMoodStore';
 
-const reaction = { pose: 'cheer' as const, labelKey: 'sui.reaction.goalDone' as const, durationMs: 1200 };
+const reaction = {
+  pose: 'cheer' as const,
+  labelKey: 'sui.reaction.goalDone' as const,
+  durationMs: 1200,
+};
 
 describe('suiMoodStore', () => {
   afterEach(() => {
@@ -25,10 +29,9 @@ describe('suiMoodStore', () => {
   it('una reacción nueva reemplaza la anterior y no deja timers colgados', () => {
     jest.useFakeTimers();
     useSuiMoodStore.getState().react(reaction, 0);
-    useSuiMoodStore.getState().react(
-      { pose: 'nod', labelKey: 'sui.reaction.habitDone', durationMs: 1200 },
-      100,
-    );
+    useSuiMoodStore
+      .getState()
+      .react({ pose: 'nod', labelKey: 'sui.reaction.habitDone', durationMs: 1200 }, 100);
     expect(useSuiMoodStore.getState().mood?.pose).toBe('nod');
     jest.advanceTimersByTime(1200);
     expect(useSuiMoodStore.getState().mood).toBeNull();

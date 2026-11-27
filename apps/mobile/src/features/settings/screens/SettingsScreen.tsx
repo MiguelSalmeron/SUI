@@ -34,6 +34,7 @@ import {
   useProductivityStore,
 } from '@/shared/domain/productivity/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
+import { clearSuiMemory } from '@/shared/sui/suiMemoryStore';
 import { reportError } from '@/shared/observability/telemetry';
 import {
   cancelAllAccountabilityNotifications,
@@ -277,6 +278,9 @@ export const SettingsScreen = ({ navigation }: Props) => {
       await cancelAllAccountabilityNotifications();
       await clearAccountability(currentUid ?? null);
       await clearEngagement(currentUid ?? null);
+      // La memoria corta de Sui es de la persona que se va: no debe sobrevivir
+      // al cierre de cuenta ni reaparecer en otra sesión del mismo teléfono.
+      await clearSuiMemory();
       if (currentUid) {
         await clearLocalProductivity(currentUid);
       }

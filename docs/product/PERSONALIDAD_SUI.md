@@ -1,6 +1,6 @@
 # Personalidad de Sui — la mascota que reacciona
 
-- **Estado:** idea solidificada + contrato de calidez. B1 implementada (sin commit).
+- **Estado:** idea solidificada + contrato de calidez. B1 y B2 implementadas (sin commit la segunda).
 - **Creado:** 27 de noviembre de 2026.
 - **Fuentes canónicas que respeta:** [PRD](PRD.md), [Sistema de diseño](DESIGN_SYSTEM.md), [Chat vivo](CHAT_VIVO.md) y [Pulido de UI/UX](PULIDO_UI_UX.md).
 - **Plan por fases:** `~/.commandcode/plans/sui-mascota-calidez.md` (presencia → memoria → rituales → reciprocidad → QA).
@@ -66,6 +66,19 @@ cálida sin cursilería: voseo nica suave, cero almíbar.
 - `SuiBubble` deja de ser estática: gesto, haptic ligero y frase de reacción.
 - Switch «Sui reacciona a tus logros» en Ajustes y flag
   `EXPO_PUBLIC_SUI_PERSONALITY_DISABLED` para retirarlo entero.
+
+### Implementado en B2 (memoria corta)
+
+- `shared/sui/suiMemory.ts` (puro): recorta títulos a 40 caracteres, descarta
+  memoria corrupta, olvida lo cerrado a los 14 días y elige **una** señal por
+  día en este orden: regreso → «ayer cerraste» → racha.
+- `shared/sui/suiMemoryStore.ts`: una sola clave (`sui-memory-v1`), tolera JSON
+  roto y no escribe si la visita ya se marcó hoy.
+- La burbuja de Inicio gana tres tipos: `regreso`, `memoria` y `racha`, con sus
+  borradores de chat. Reusan el mismo motor de límites (3/día, descarte, quiet
+  hours), así que el vínculo no abre una puerta nueva a notificaciones.
+- Cerrar cuenta borra la memoria: es de la persona que se va.
+- Tests: 12 casos entre `suiMemory.test.ts` y `suiMemoryStore.test.ts`.
 
 ### Reglas técnicas de movimiento
 

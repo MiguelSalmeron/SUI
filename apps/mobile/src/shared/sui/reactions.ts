@@ -98,9 +98,7 @@ export const canReact = ({
  * Evento → reacción, o `null` si el evento no tiene ánimo asociado.
  * Existe para que el hook no tenga que hacer un cast ni un mapa propio.
  */
-export const reactionForBusEvent = (
-  event: keyof AppEventMap,
-): SuiReaction | null =>
+export const reactionForBusEvent = (event: keyof AppEventMap): SuiReaction | null =>
   SUI_REACTION_EVENTS.includes(event as SuiReactionEvent)
     ? REACTIONS[event as SuiReactionEvent]
     : null;
