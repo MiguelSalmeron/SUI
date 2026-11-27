@@ -13,6 +13,7 @@ import { localDateKey } from '@/shared/domain/productivity/pure';
 
 import EventSource from 'react-native-sse';
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
+import { signInAnon } from '@/features/auth/public';
 import { readEnv } from '@/shared/config/env';
 import { PromptMessage } from '../types/chat';
 
@@ -58,6 +59,10 @@ export const streamChat = async (
   let idToken: string;
   let appCheckToken = '';
   try {
+    // Entrar directo a `/app` (atajo, PWA, recarga) puede dejar la app sin
+    // sesión: el alta anónima sólo corre al completar el onboarding. Sin esto
+    // el chat contestaba «Se cortó la conexión» sin intentar conectarse.
+    if (!auth.currentUser) await signInAnon();
     const user = auth.currentUser;
     if (!user) throw new Error('no-auth');
     idToken = await user.getIdToken();
