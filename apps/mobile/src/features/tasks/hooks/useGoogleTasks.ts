@@ -4,6 +4,7 @@ import { ResponseType } from 'expo-auth-session';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { auth } from '@/shared/infrastructure/firebase/firebase';
+import { readEnv } from '@/shared/config/env';
 import { recordTelemetry } from '@/shared/observability/telemetry';
 import { useI18n } from '@/shared/i18n/i18n';
 import { androidReverseRedirectUri } from '@/features/calendar/public';
@@ -31,16 +32,12 @@ WebBrowser.maybeCompleteAuthSession();
 
 export const GOOGLE_TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
-const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
-const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
+const webClientId = readEnv('EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID');
+const androidClientId = readEnv('EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID') || undefined;
+const iosClientId = readEnv('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID') || undefined;
 const PLACEHOLDER_CLIENT_ID = 'missing.apps.googleusercontent.com';
 
-const androidRedirectUri = androidReverseRedirectUri(
-  Platform.OS,
-  webClientId,
-  androidClientId,
-);
+const androidRedirectUri = androidReverseRedirectUri(Platform.OS, webClientId, androidClientId);
 
 const EMPTY_CACHE: GoogleTasksCache = { tasks: [], lastSyncedAt: null };
 
@@ -269,7 +266,8 @@ export const useGoogleTasks = (): ConnectionProvider<NormalizedTask[]> => {
         provider: 'google_tasks',
         action: 'connect',
         result: 'error',
-        reason: connectError instanceof ConnectionApiError ? `http_${connectError.status}` : 'unknown',
+        reason:
+          connectError instanceof ConnectionApiError ? `http_${connectError.status}` : 'unknown',
       });
       return false;
     } finally {

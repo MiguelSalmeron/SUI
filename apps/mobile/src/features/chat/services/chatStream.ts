@@ -13,9 +13,21 @@ import { localDateKey } from '@/shared/domain/productivity/pure';
 
 import EventSource from 'react-native-sse';
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
+import { readEnv } from '@/shared/config/env';
 import { PromptMessage } from '../types/chat';
 
-const PROXY_URL = process.env.EXPO_PUBLIC_CHAT_PROXY_URL;
+const PROXY_URL = readEnv('EXPO_PUBLIC_CHAT_PROXY_URL');
+
+/**
+ * El token de App Check puede quedarse esperando a reCAPTCHA (red lenta, clave
+ * mal configurada, bloqueador). El proxy lo verifica en modo `monitor`, así que
+ * un token ausente no bloquea la respuesta: se espera un máximo corto y se sigue
+ * sin él. Antes, `await` sin techo colgaba el stream hasta morir por timeout.
+ */
+const APP_CHECK_TIMEOUT_MS = 4000;
+
+const withTimeout = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
 
 export interface StreamHandlers {
   onProposal?: (proposal: ChatPlanProposal) => void;
@@ -49,7 +61,8 @@ export const streamChat = async (
     const user = auth.currentUser;
     if (!user) throw new Error('no-auth');
     idToken = await user.getIdToken();
-    appCheckToken = await getAppCheckToken();
+    // Sin techo: el token es opcional para el proxy en modo monitor.
+    appCheckToken = await withTimeout(getAppCheckToken(), APP_CHECK_TIMEOUT_MS, '');
     if (auth.currentUser !== user) throw new Error('owner-changed');
   } catch {
     handlers.onError('Sesión no válida. Reinicia la app e inténtalo de nuevo.');

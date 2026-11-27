@@ -31,6 +31,7 @@ import {
 import type { GoogleEvent } from '@/shared/types/models';
 import type { ConnectionProvider, ConnectionStatus } from '@/features/connections/public';
 import { recordTelemetry } from '@/shared/observability/telemetry';
+import { readEnv } from '@/shared/config/env';
 import { auth, onAuthStateChanged } from '@/shared/infrastructure/firebase/firebase';
 import { useI18n } from '@/shared/i18n/i18n';
 import {
@@ -42,9 +43,9 @@ import {
 
 WebBrowser.maybeCompleteAuthSession();
 
-const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
-const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
-const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
+const webClientId = readEnv('EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID');
+const androidClientId = readEnv('EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID') || undefined;
+const iosClientId = readEnv('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID') || undefined;
 const PLACEHOLDER_CLIENT_ID = 'missing.apps.googleusercontent.com';
 
 const androidRedirectUri = androidReverseRedirectUri(Platform.OS, webClientId, androidClientId);

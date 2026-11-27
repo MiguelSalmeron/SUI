@@ -4,7 +4,8 @@ import {
   type AdaptiveProfileSyncResponse,
 } from '@sui/contracts';
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
-const base = process.env.EXPO_PUBLIC_SYNC_API_URL?.trim().replace(/\/$/, '') ?? '';
+import { readEnv } from '@/shared/config/env';
+const base = readEnv('EXPO_PUBLIC_SYNC_API_URL').replace(/\/$/, '');
 export async function requestProfileSync(
   request: AdaptiveProfileSyncRequest,
 ): Promise<AdaptiveProfileSyncResponse> {

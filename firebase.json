@@ -94,6 +94,38 @@
       {
         "source": "/app/**",
         "destination": "/app/index.html"
+      },
+      {
+        "source": "/chat",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/enfoque",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/progreso",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/ajustes",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/inicio",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/metas",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/habitos",
+        "destination": "/app/index.html"
+      },
+      {
+        "source": "/agenda",
+        "destination": "/app/index.html"
       }
     ]
   },

@@ -1,5 +1,6 @@
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
 import { ConnectionApiError } from '@/features/calendar/public';
+import { readEnv } from '@/shared/config/env';
 
 /**
  * Cliente HTTP de Google Tasks. Replica el patrón de `googleConnectionApi`
@@ -12,7 +13,7 @@ import { ConnectionApiError } from '@/features/calendar/public';
  * duplicar esa lógica.
  */
 
-const API_BASE = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
+const API_BASE = readEnv('EXPO_PUBLIC_CONNECTIONS_API_URL').replace(/\/$/, '');
 
 export type NormalizedTask = {
   id: string;
@@ -59,7 +60,10 @@ const request = async <T>(endpoint: string, init: RequestInit = {}): Promise<T> 
   });
   const body = (await response.json().catch(() => ({}))) as { error?: string } & T;
   if (!response.ok) {
-    throw new ConnectionApiError(response.status, body.error || 'No se pudo completar la conexión.');
+    throw new ConnectionApiError(
+      response.status,
+      body.error || 'No se pudo completar la conexión.',
+    );
   }
   return body;
 };
@@ -108,4 +112,3 @@ export const tasksMirrorDelete = async (suiId: string): Promise<void> => {
     body: JSON.stringify({ suiId }),
   });
 };
-

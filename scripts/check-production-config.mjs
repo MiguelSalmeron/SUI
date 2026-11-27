@@ -27,8 +27,15 @@ const required = [
 ];
 
 const missing = required.filter((key) => !process.env[key]?.trim());
+// Además de faltar, un valor de relleno es inválido: `PENDING` llegó incrustado
+// al bundle publicado y arrancó reCAPTCHA y Sentry con basura.
+const PLACEHOLDER = /^(pending|todo|tbd|placeholder|changeme|xxx+|\.\.\.)$/i;
 for (const key of required) {
-  if (process.env[key]?.includes('REPLACE_')) missing.push(key);
+  const value = process.env[key]?.trim() ?? '';
+  if (!value) continue;
+  if (value.includes('REPLACE_') || PLACEHOLDER.test(value) || /^<.*>$/.test(value)) {
+    missing.push(`${key} (placeholder)`);
+  }
 }
 
 const approvedMarkets =

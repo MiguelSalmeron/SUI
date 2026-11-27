@@ -1,8 +1,9 @@
 import { auth, getAppCheckToken } from '@/shared/infrastructure/firebase/firebase';
 import type { GoogleEvent } from '@/shared/types/models';
 import { isGoogleEvent } from './googleSync';
+import { readEnv } from '@/shared/config/env';
 
-const API_BASE = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
+const API_BASE = readEnv('EXPO_PUBLIC_CONNECTIONS_API_URL').replace(/\/$/, '');
 
 type ConnectionStatusResponse = { connected: boolean };
 type CalendarEventsResponse = { events: GoogleEvent[]; syncedAt: number };

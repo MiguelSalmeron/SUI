@@ -2,7 +2,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { avatarPath, parseIdentity, type UserIdentity } from '@sui/contracts';
 import { auth, db, firebaseApp, getAppCheckToken } from '../firebase/firebase';
-const base = process.env.EXPO_PUBLIC_CONNECTIONS_API_URL?.trim().replace(/\/$/, '') ?? '';
+import { readEnv } from '@/shared/config/env';
+const base = readEnv('EXPO_PUBLIC_CONNECTIONS_API_URL').replace(/\/$/, '');
 export const identityOwner = () => {
   const user = auth.currentUser;
   return user &&

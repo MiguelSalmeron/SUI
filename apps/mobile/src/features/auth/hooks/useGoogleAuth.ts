@@ -4,6 +4,7 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { exchangeCodeAsync } from 'expo-auth-session';
 import { useI18n } from '@/shared/i18n/i18n';
+import { readEnv } from '@/shared/config/env';
 import { reportError } from '@/shared/observability/telemetry';
 
 import { linkOrSignInWithGoogleIdToken, signInWithGooglePopup } from '../services/googleAuth';
@@ -30,9 +31,9 @@ const cancelledResult = (): MigrationResult => ({
  */
 export const useGoogleAuth = () => {
   const { t } = useI18n();
-  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? '';
-  const androidClientId = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || undefined;
-  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || undefined;
+  const webClientId = readEnv('EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID');
+  const androidClientId = readEnv('EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID') || undefined;
+  const iosClientId = readEnv('EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID') || undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlightRef = useRef(false);

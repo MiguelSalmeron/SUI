@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
+import { readEnv } from '@/shared/config/env';
 
 type TelemetryEvent =
   | 'onboarding.step_view'
@@ -28,7 +29,7 @@ type TelemetryEvent =
 
 type TelemetryAttributes = Record<string, string | number | boolean>;
 
-const dsn = process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() ?? '';
+const dsn = readEnv('EXPO_PUBLIC_SENTRY_DSN');
 
 const redact = (value: string | undefined): string | undefined =>
   value?.replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email]');

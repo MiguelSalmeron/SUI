@@ -9,6 +9,7 @@ import {
 } from 'firebase/app-check';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+import { readEnv } from '@/shared/config/env';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -48,9 +49,11 @@ export const auth = (() => {
 })();
 export const db = getFirestore(firebaseApp);
 
-const appCheckSiteKey = process.env.EXPO_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY?.trim() ?? '';
+const appCheckSiteKey = readEnv('EXPO_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY');
 
 export const appCheck: AppCheck | null = (() => {
+  // Sin clave real no se inicializa: reCAPTCHA con un placeholder falla con 400
+  // y deja `getToken` esperando para siempre, lo que colgaba el chat entero.
   if (Platform.OS !== 'web' || !appCheckSiteKey) return null;
   try {
     return initializeAppCheck(firebaseApp, {
@@ -65,7 +68,7 @@ export const appCheck: AppCheck | null = (() => {
 export const getAppCheckToken = async (): Promise<string> => {
   if (!appCheck) return '';
   try {
-    return (await getToken(appCheck)).token;
+    return (await getToken(appCheck, false)).token;
   } catch {
     return '';
   }
