@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useI18n } from '@/shared/i18n/i18n';
@@ -23,6 +23,9 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
   const mood = useSuiMoodStore((state) => state.mood);
   const bounce = useRef(new Animated.Value(1)).current;
   const message = t(context.messageKey, context.values);
+  // Tocar a Sui (no el texto) la despierta: es el gesto de ida y vuelta más
+  // barato y el que más acerca. Reusa el guiño que ya existe, sin abrir chat.
+  const [greeting, setGreeting] = useState(0);
 
   // Un logro recién cerrado dura un suspiro; cuando abre, la burbuja vuelve a su
   // mensaje contextual sin competir con él.
@@ -58,6 +61,25 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
   return (
     <View style={styles.container} testID="sui-bubble">
       <Pressable
+        style={styles.avatarButton}
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+          setGreeting((value) => value + 1);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={t('sui.greetAvatar')}
+        testID="sui-bubble-avatar"
+      >
+        <Animated.View style={[styles.avatar, { transform: [{ scale: bounce }] }]}>
+          <SuiAnimatedMark
+            size={32}
+            pose={pose}
+            enabled={reduceMotion === false}
+            winkSignal={greeting}
+          />
+        </Animated.View>
+      </Pressable>
+      <Pressable
         style={({ pressed }) => [styles.body, pressed && styles.pressed]}
         onPress={onOpen}
         accessibilityRole="button"
@@ -67,12 +89,6 @@ export const SuiBubble = ({ context, onOpen, onDismiss }: Props) => {
         accessibilityHint={t('home.bubble.openHint')}
         testID="sui-bubble-open"
       >
-        <Animated.View
-          style={[styles.avatar, { transform: [{ scale: bounce }] }]}
-          importantForAccessibility="no-hide-descendants"
-        >
-          <SuiAnimatedMark size={32} pose={pose} enabled={reduceMotion === false} />
-        </Animated.View>
         <View style={styles.copy}>
           {reactionLabel ? <Text style={styles.reaction}>{reactionLabel}</Text> : null}
           <Text style={styles.text} numberOfLines={2}>
@@ -106,11 +122,19 @@ const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) 
       flex: 1,
       minWidth: 0,
       minHeight: 44,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: SPACING.sm,
-      padding: SPACING.sm,
+      justifyContent: 'center',
+      gap: 1,
+      paddingVertical: SPACING.sm,
+      paddingRight: SPACING.sm,
       borderRadius: radius.lg,
+    },
+    avatarButton: {
+      width: 44,
+      height: 44,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginLeft: SPACING.xs,
+      marginRight: -SPACING.xs,
     },
     avatar: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
     copy: { flex: 1, minWidth: 0, gap: 1 },

@@ -90,6 +90,14 @@ cálida sin cursilería: voseo nica suave, cero almíbar.
 - Omitirla la descarta sólo por hoy (`sui-nightly-ritual-v1`), sin culpa ni
   segunda insistencia. Offline usa el resumen local del propio modal.
 
+### Implementado en B4 (reciprocidad)
+
+- Tocar la carita de Sui en la burbuja la despierta con un guiño y háptico
+  ligero, **sin** abrir el chat: el gesto es del vínculo, no de la navegación.
+- El toque vive en un control propio de 44 dp con etiqueta accesible
+  («Saludar a Sui»), separado del texto que abre el chat.
+- Con Reduce Motion el toque sigue existiendo, pero sin animación.
+
 ### Reglas técnicas de movimiento
 
 1. **La cara de Sui no dibuja boca.** Es decisión de marca. Toda expresión se
