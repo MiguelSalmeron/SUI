@@ -121,6 +121,7 @@ export const AccountDecisionView = ({
           <Animated.View
             style={{ height, overflow: 'hidden' }}
             pointerEvents={expanded ? 'auto' : 'none'}
+            aria-hidden={!expanded}
             accessibilityElementsHidden={!expanded}
             importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
           >
@@ -141,6 +142,7 @@ export const AccountDecisionView = ({
               <OnboardingButton
                 style={styles.checkbox}
                 accessibilityRole="checkbox"
+                disabled={!expanded}
                 accessibilityState={{ checked: acknowledged }}
                 accessibilityLabel={t('welcome.localAcknowledge')}
                 onPress={() => {
@@ -158,7 +160,7 @@ export const AccountDecisionView = ({
                 style={[styles.outlineButton, !acknowledged && styles.disabled]}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !acknowledged }}
-                disabled={!acknowledged}
+                disabled={!expanded || !acknowledged}
                 onPress={() => {
                   if (expanded && acknowledged) onContinueLocal();
                 }}

@@ -1,7 +1,14 @@
 import { PlanningSettingsScreen } from '@/features/planning/public';
-import { useMemo } from 'react';
-import { View } from 'react-native';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import { useEffect, useMemo, type ReactElement } from 'react';
+import { Platform, View } from 'react-native';
+import {
+  NavigationContainer,
+  DefaultTheme,
+  DarkTheme,
+  useIsFocused,
+  useNavigation,
+  useNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   ForgotPasswordScreen,
@@ -18,17 +25,38 @@ import { ConnectionsScreen, SettingsScreen } from '@/features/settings/public';
 import { AccountabilitySettingsScreen } from '@/features/accountability/public';
 import { useAppTheme } from '@/shared/theme/theme';
 import { TabNavigator } from './TabNavigator';
-import { suiLinking } from './linking';
-import type { RootStackParamList } from '@/shared/navigation/types';
+import { allowsWebRoute, suiLinking, takeWebDestination } from './linking';
+import type { RootStackNavigationProp, RootStackParamList } from '@/shared/navigation/types';
 import { useI18n } from '@/shared/i18n/i18n';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+const WebRouteGate = ({ name, children }: { name: string; children: ReactElement }) => {
+  const allowed = useIntroStore((intro) => allowsWebRoute(name, intro));
+  const complete = useIntroStore((intro) => intro.introComplete);
+  const focused = useIsFocused();
+  const navigation = useNavigation<RootStackNavigationProp>();
+  useEffect(() => {
+    if (!allowed && focused) {
+      navigation.reset({ index: 0, routes: [{ name: complete ? 'Home' : 'Welcome' }] });
+    }
+  }, [allowed, complete, focused, navigation]);
+  return allowed ? children : null;
+};
+
 export const AppNavigator = () => {
   const introComplete = useIntroStore((state) => state.introComplete);
   const theme = useAppTheme();
   const { t } = useI18n();
+  const navigation = useNavigationContainerRef<RootStackParamList>();
+  const resumeWebDestination = () => {
+    if (!useIntroStore.getState().introComplete) return;
+    const state = navigation.getRootState();
+    if (state?.routes[state.index]?.name !== 'Home') return;
+    const destination = takeWebDestination();
+    if (destination) navigation.dispatch(destination);
+  };
 
   const navTheme = useMemo(
     () => ({
@@ -56,11 +84,22 @@ export const AppNavigator = () => {
   } as const;
 
   return (
-    <NavigationContainer theme={navTheme} linking={suiLinking}>
+    <NavigationContainer
+      theme={navTheme}
+      linking={suiLinking}
+      ref={navigation}
+      onReady={Platform.OS === 'web' ? resumeWebDestination : undefined}
+      onStateChange={Platform.OS === 'web' ? resumeWebDestination : undefined}
+    >
       {/* Aviso de celebración global: así también se ve sobre las pantallas del stack. */}
       <View style={{ flex: 1 }}>
         <Stack.Navigator
           initialRouteName={introComplete ? 'Home' : 'Welcome'}
+          screenLayout={
+            Platform.OS === 'web'
+              ? ({ route, children }) => <WebRouteGate name={route.name}>{children}</WebRouteGate>
+              : undefined
+          }
           screenOptions={{
             headerShown: false,
             animation: 'slide_from_right',

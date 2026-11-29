@@ -7,42 +7,18 @@ describe('useFirstRunSpotlight', () => {
     useIntroStore.getState().resetIntro();
   });
 
-  it('inicia visible cuando firstRunGuideDismissed es false', async () => {
+  it('ofrece ayuda para explorar cuando no hay intención previa', async () => {
     const { result } = await renderHook(() => useFirstRunSpotlight());
-
-    expect(result.current.visible).toBe(true);
-    expect(result.current.step).toBe('agenda');
-    expect(result.current.stepIndex).toBe(0);
-    expect(result.current.totalSteps).toBe(3);
+    expect(result.current).toMatchObject({ visible: true, userIntention: 'explore' });
   });
 
-  it('avanza por agenda -> chat -> action y luego se descarta', async () => {
-    const { result } = await renderHook(() => useFirstRunSpotlight());
+  it('conserva el descarte y la intención al volver a montar', async () => {
+    useIntroStore.getState().setUserIntention('agenda');
+    const { result, unmount } = await renderHook(() => useFirstRunSpotlight());
+    await act(async () => result.current.dismiss());
+    await unmount();
 
-    await act(async () => {
-      result.current.nextSpotlight();
-    });
-    expect(result.current.step).toBe('chat');
-    expect(result.current.stepIndex).toBe(1);
-
-    await act(async () => {
-      result.current.nextSpotlight();
-    });
-    expect(result.current.step).toBe('action');
-    expect(result.current.stepIndex).toBe(2);
-
-    await act(async () => {
-      result.current.nextSpotlight();
-    });
-    expect(useIntroStore.getState().firstRunGuideDismissed).toBe(true);
-  });
-
-  it('permite omitir directamente el spotlight', async () => {
-    const { result } = await renderHook(() => useFirstRunSpotlight());
-
-    await act(async () => {
-      result.current.skipSpotlight();
-    });
-    expect(useIntroStore.getState().firstRunGuideDismissed).toBe(true);
+    const next = await renderHook(() => useFirstRunSpotlight());
+    expect(next.result.current).toMatchObject({ visible: false, userIntention: 'agenda' });
   });
 });

@@ -8,7 +8,7 @@ export interface StarterSeedBannerProps {
   /** Títulos reales de lo sembrado, para que el aviso sea específico. */
   goalTitle?: string;
   habitTitle?: string;
-  onPersonalize: () => void;
+  onPersonalize?: () => void;
   onDismiss: () => void;
 }
 
@@ -53,14 +53,16 @@ export const StarterSeedBanner = ({
         </Text>
       </View>
       <View style={styles.actions}>
-        <Text
-          style={styles.action}
-          onPress={onPersonalize}
-          accessibilityRole="button"
-          accessibilityLabel={t('onboarding.seed.personalizeA11y', { title })}
-        >
-          {t('onboarding.seed.personalize')}
-        </Text>
+        {onPersonalize ? (
+          <Text
+            style={styles.action}
+            onPress={onPersonalize}
+            accessibilityRole="button"
+            accessibilityLabel={t('onboarding.seed.personalizeA11y', { title })}
+          >
+            {t('onboarding.seed.personalize')}
+          </Text>
+        ) : null}
         <Text
           style={styles.action}
           onPress={onDismiss}

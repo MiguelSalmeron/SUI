@@ -100,7 +100,6 @@ export const OverviewScreen = () => {
   // La sesión libre usa la preferencia; el plan muestra la duración de su paso.
   const focusMinutes = usePomodoroStore((s) => s.minutes);
   const isSeeded = useProductivityStore((s) => s.isSeeded);
-  const personalizeSeeded = useProductivityStore((s) => s.personalizeSeeded);
   const dismissSeeded = useProductivityStore((s) => s.dismissSeeded);
 
   const calendar = usePlanningCalendar();
@@ -144,14 +143,8 @@ export const OverviewScreen = () => {
     () => buildUnifiedTimeline(todayKey, googleEvents, goals, adaptive ? [] : habits),
     [todayKey, googleEvents, goals, habits, adaptive],
   );
-  // Sólo se marca el aviso si lo sembrado sigue presente: en cuanto el usuario
-  // personaliza o descarta, deja de tener sentido anunciarlo.
-  const seededItems = useMemo(
-    () => timelineItems.filter((item) => isSeeded(item.originalId)),
-    [timelineItems, isSeeded],
-  );
-  const seededGoal = seededItems.find((item) => item.origin === 'goal');
-  const seededHabit = seededItems.find((item) => item.origin === 'habit');
+  const seededGoal = goals.find((goal) => isSeeded(goal.id));
+  const seededHabit = habits.find((habit) => isSeeded(habit.id));
   const actionableItems = useMemo(
     () => timelineItems.filter((item) => item.origin !== 'google_calendar'),
     [timelineItems],
@@ -313,6 +306,37 @@ export const OverviewScreen = () => {
     month: 'long',
   });
   const emptyState = goals.length === 0 && habits.length === 0;
+  const { userIntention } = spotlight;
+  const showFirstRun =
+    emptyState ||
+    (spotlight.visible &&
+      goals.every((goal) => isSeeded(goal.id)) &&
+      habits.every((habit) => isSeeded(habit.id)));
+  const firstRunAction = {
+    goal: { icon: 'flag-outline', label: 'home.firstGoal' },
+    habit: { icon: 'repeat', label: 'home.firstHabit' },
+    agenda: { icon: 'calendar-outline', label: 'home.firstRun.agendaAction' },
+    explore: { icon: 'flag-outline', label: 'home.firstGoal' },
+  } as const;
+  const action = firstRunAction[userIntention];
+  const example =
+    userIntention === 'habit' ? seededHabit : userIntention === 'agenda' ? undefined : seededGoal;
+  const openSeedGoal = (id: string) =>
+    navigation.navigate('Goals', { editId: id, returnTo: 'Overview' });
+  const openSeedHabit = (id: string) =>
+    navigation.navigate('Habits', { editId: id, returnTo: 'Overview' });
+  const startFirstRun = () => {
+    if (userIntention === 'agenda') {
+      navigation.navigate('Calendar', { today: true });
+    } else if (userIntention === 'habit') {
+      if (example) openSeedHabit(example.id);
+      else navigation.navigate('Habits', { create: true });
+    } else if (example) {
+      openSeedGoal(example.id);
+    } else {
+      navigation.navigate('Goals', { create: true });
+    }
+  };
 
   const openItem = (item: TimelineItem) => {
     if (item.origin === 'goal')
@@ -338,7 +362,7 @@ export const OverviewScreen = () => {
               </Text>
               <Text style={styles.subtitle}>{t('home.subtitle')}</Text>
             </View>
-            {!emptyState && bubble.context ? (
+            {!emptyState && !showFirstRun && bubble.context ? (
               <SuiBubble
                 context={bubble.context}
                 mood={bubble.mood}
@@ -346,40 +370,34 @@ export const OverviewScreen = () => {
                 onDismiss={bubble.dismiss}
               />
             ) : null}
-            {!emptyState && bubble.askMood ? (
+            {!emptyState && !showFirstRun && bubble.askMood ? (
               <SuiMoodPrompt onSelect={bubble.selectMood} onSkip={bubble.skipMood} />
             ) : null}
-            {emptyState ? (
-              <Reveal>
-                <PhotoBand
-                  source={require('../../../../assets/photos/inicio-band.jpg')}
-                  caption={t('home.photoCaption')}
-                />
-                <View style={styles.firstRunCard}>
-                  <SuiDoodle variant="sprout" size={72} color={colors.primary} />
-                  <Text style={styles.firstRunTitle}>
-                    {spotlight.userIntention === 'habit'
-                      ? t('onboarding.intentions.habit')
-                      : spotlight.userIntention === 'goal'
-                        ? t('onboarding.intentions.goal')
-                        : t('home.emptyTitle')}
-                  </Text>
-                  <Text style={styles.firstRunBody}>
-                    {spotlight.userIntention === 'habit'
-                      ? t('onboarding.intentions.habitDesc')
-                      : spotlight.userIntention === 'goal'
-                        ? t('onboarding.intentions.goalDesc')
-                        : t('home.emptyBody')}
-                  </Text>
-                  <View style={styles.firstRunActions}>
-                    <TouchableOpacity
-                      style={styles.firstRunPrimary}
-                      onPress={() => navigation.navigate('Goals', { create: true })}
-                      accessibilityRole="button"
-                    >
-                      <Ionicons name="flag-outline" size={18} color={colors.onPrimary} />
-                      <Text style={styles.firstRunPrimaryText}>{t('home.firstGoal')}</Text>
-                    </TouchableOpacity>
+            {showFirstRun ? (
+              <View style={styles.firstRunCard}>
+                <Text style={styles.firstRunTitle}>
+                  {userIntention === 'explore'
+                    ? t('home.emptyTitle')
+                    : t(`onboarding.intentions.${userIntention}`)}
+                </Text>
+                {spotlight.visible ? (
+                  <FirstRunSpotlight
+                    text={t(`home.firstRun.${userIntention}`)}
+                    onDismiss={spotlight.dismiss}
+                  />
+                ) : null}
+                <View style={styles.firstRunActions}>
+                  <TouchableOpacity
+                    style={styles.firstRunPrimary}
+                    onPress={startFirstRun}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name={action.icon} size={18} color={colors.onPrimary} />
+                    <Text style={styles.firstRunPrimaryText}>
+                      {example ? t('home.firstRun.editExample') : t(action.label)}
+                    </Text>
+                  </TouchableOpacity>
+                  {userIntention === 'explore' ? (
                     <TouchableOpacity
                       style={styles.firstRunSecondary}
                       onPress={() => navigation.navigate('Habits', { create: true })}
@@ -388,35 +406,35 @@ export const OverviewScreen = () => {
                       <Ionicons name="repeat" size={18} color={colors.secondary} />
                       <Text style={styles.firstRunSecondaryText}>{t('home.firstHabit')}</Text>
                     </TouchableOpacity>
-                  </View>
+                  ) : null}
                 </View>
-              </Reveal>
+              </View>
+            ) : null}
+            {emptyState ? (
+              <PhotoBand
+                source={require('../../../../assets/photos/inicio-band.jpg')}
+                caption={t('home.photoCaption')}
+              />
             ) : (
               <>
-                {seededItems.length > 0 ? (
+                {seededGoal || seededHabit ? (
                   <StarterSeedBanner
                     goalTitle={seededGoal?.title}
                     habitTitle={seededHabit?.title}
-                    onPersonalize={() => {
-                      const target = seededGoal ?? seededHabit;
-                      if (!target) return;
-                      if (target.origin === 'goal') {
-                        personalizeSeeded(target.originalId);
-                        navigation.navigate('Goals', {
-                          editId: target.originalId,
-                          returnTo: 'Overview',
-                        });
-                      } else if (target.origin === 'habit') {
-                        personalizeSeeded(target.originalId);
-                        navigation.navigate('Habits', {
-                          editId: target.originalId,
-                          returnTo: 'Overview',
-                        });
-                      }
-                    }}
+                    onPersonalize={
+                      showFirstRun && example
+                        ? undefined
+                        : () => {
+                            if (seededHabit && (userIntention === 'habit' || !seededGoal)) {
+                              openSeedHabit(seededHabit.id);
+                            } else if (seededGoal) {
+                              openSeedGoal(seededGoal.id);
+                            }
+                          }
+                    }
                     onDismiss={() => {
-                      if (seededGoal) dismissSeeded(seededGoal.originalId);
-                      if (seededHabit) dismissSeeded(seededHabit.originalId);
+                      if (seededGoal) dismissSeeded(seededGoal.id);
+                      if (seededHabit) dismissSeeded(seededHabit.id);
                     }}
                   />
                 ) : null}
@@ -590,15 +608,6 @@ export const OverviewScreen = () => {
           ritual.dismiss();
         }}
       />
-      <FirstRunSpotlight
-        visible={spotlight.visible}
-        step={spotlight.step}
-        stepIndex={spotlight.stepIndex}
-        totalSteps={spotlight.totalSteps}
-        userIntention={spotlight.userIntention}
-        onNext={spotlight.nextSpotlight}
-        onDismiss={spotlight.skipSpotlight}
-      />
     </View>
   );
 };
@@ -633,22 +642,11 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       borderColor: colors.outlineVariant,
       borderRadius: radius.xl,
       padding: SPACING.lg,
-      alignItems: 'center',
+      gap: SPACING.xs,
       marginBottom: SPACING.md,
     },
-    firstRunTitle: {
-      ...type.titleLg,
-      color: colors.onSurface,
-      textAlign: 'center',
-      marginTop: SPACING.sm,
-    },
-    firstRunBody: {
-      ...type.bodyMd,
-      color: colors.onSurfaceVariant,
-      textAlign: 'center',
-      marginTop: SPACING.xs,
-    },
-    firstRunActions: { width: '100%', gap: SPACING.sm, marginTop: SPACING.lg },
+    firstRunTitle: { ...type.titleLg, color: colors.onSurface },
+    firstRunActions: { gap: SPACING.sm, marginTop: SPACING.sm },
     firstRunPrimary: {
       minHeight: 48,
       borderRadius: radius.full,

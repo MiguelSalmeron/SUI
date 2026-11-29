@@ -16,6 +16,7 @@ jest.mock('@/features/planning/public', () => ({
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
+import { useIntroStore } from '@/shared/account/useIntroStore';
 import { localDateKey } from '@/shared/domain/productivity/pure';
 import type { Goal, Habit } from '@/shared/types/models';
 
@@ -53,7 +54,7 @@ const mockState = {
   lastCompletedDate: undefined as string | undefined,
   toggleHabit: jest.fn(),
   toggleGoal: jest.fn(),
-  isSeeded: jest.fn(() => false),
+  isSeeded: jest.fn((_id: string) => false),
   personalizeSeeded: jest.fn(),
   dismissSeeded: jest.fn(),
 };
@@ -111,6 +112,8 @@ import * as dayPlan from '../../model/dayPlan';
 describe('OverviewScreen vacío', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    useIntroStore.getState().resetIntro();
+    mockState.isSeeded.mockReturnValue(false);
     mockState.goals = [];
     mockState.habits = [];
     // Deja terminar la hidratación asíncrona del store de Pomodoro.
@@ -148,6 +151,35 @@ describe('OverviewScreen vacío', () => {
     const screen = await render(<OverviewScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'home.firstGoal' }));
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Goals', { create: true });
+  });
+
+  it.each([
+    ['goal', 'home.firstGoal', 'Goals', { create: true }],
+    ['habit', 'home.firstHabit', 'Habits', { create: true }],
+    ['agenda', 'home.firstRun.agendaAction', 'Calendar', { today: true }],
+  ] as const)(
+    'orienta la primera acción según intención %s',
+    async (intention, label, route, params) => {
+      useIntroStore.getState().setUserIntention(intention);
+      const screen = await render(<OverviewScreen />);
+      await fireEvent.press(screen.getByRole('button', { name: label }));
+      expect(mockNavigation.navigate).toHaveBeenCalledWith(route, params);
+    },
+  );
+
+  it('abre el hábito de ejemplo conservándolo hasta guardar', async () => {
+    useIntroStore.getState().setUserIntention('habit');
+    mockState.habits = [
+      { id: 'example-habit', title: 'Leer', completedDates: [] } as unknown as Habit,
+    ];
+    mockState.isSeeded.mockImplementation((id) => id === 'example-habit');
+    const screen = await render(<OverviewScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'home.firstRun.editExample' }));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Habits', {
+      editId: 'example-habit',
+      returnTo: 'Overview',
+    });
+    expect(mockState.personalizeSeeded).not.toHaveBeenCalled();
   });
 });
 

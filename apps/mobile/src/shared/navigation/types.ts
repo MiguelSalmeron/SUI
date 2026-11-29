@@ -8,7 +8,7 @@ export type MainTabParamList = {
     | { create?: boolean; viewId?: string; editId?: string; returnTo?: keyof MainTabParamList }
     | undefined;
   Habits: { create?: boolean; editId?: string; returnTo?: keyof MainTabParamList } | undefined;
-  Calendar: undefined;
+  Calendar: { today?: boolean } | undefined;
 };
 
 export type RootStackParamList = {

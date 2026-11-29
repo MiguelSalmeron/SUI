@@ -1,7 +1,7 @@
 import { eventOccursOnDate } from '../services/googleSync';
 import { PlanningPanel, usePlanningStore } from '@/features/planning/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import {
@@ -16,12 +16,18 @@ import { PromptModal } from '@/shared/ui/PromptModal';
 import {
   isHabitDueToday,
   localDateKey,
+  recognizeFirstSave,
   useProductivityStore,
 } from '@/shared/domain/productivity/public';
 import type { GoalGravity } from '@/shared/types/models';
 import { useGoogleCalendar } from '../hooks/useGoogleCalendar';
 import { useMirrorEffects } from '../hooks/useMirrorEffects';
-import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
+import {
+  useNavigation,
+  useRoute,
+  type CompositeNavigationProp,
+  type RouteProp,
+} from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { MainTabParamList, RootStackParamList } from '@/shared/navigation/types';
@@ -33,6 +39,7 @@ export const CalendarScreen = () => {
   const theme = useAppTheme();
   const { colors } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
+  const route = useRoute<RouteProp<MainTabParamList, 'Calendar'>>();
   const navigation =
     useNavigation<
       CompositeNavigationProp<
@@ -61,6 +68,13 @@ export const CalendarScreen = () => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
+  useEffect(() => {
+    if (!route.params?.today) return;
+    const today = new Date();
+    setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setSelectedDate(localDateKey(today));
+    navigation.setParams({ today: undefined });
+  }, [navigation, route.params?.today]);
   const [addGoalModalVisible, setAddGoalModalVisible] = useState(false);
   // La entrega rápida nace siempre normal: la importancia se ajusta en Metas,
   // no en la hoja de creación. Constante a propósito, no estado.
@@ -456,7 +470,8 @@ export const CalendarScreen = () => {
         placeholder={t('calendar.newDeliveryPlaceholder')}
         validate={(value) => (value ? null : t('calendar.titleRequired'))}
         onSubmit={(title) => {
-          addGoal({ title, deadline: selectedDate, gravity: goalGravity });
+          if (!addGoal({ title, deadline: selectedDate, gravity: goalGravity })) return;
+          recognizeFirstSave();
           setAddGoalModalVisible(false);
         }}
         onCancel={() => setAddGoalModalVisible(false)}

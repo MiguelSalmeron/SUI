@@ -7,6 +7,7 @@ import { useCelebrationStore } from '@/shared/domain/productivity/public';
 import { useI18n } from '@/shared/i18n/i18n';
 import { MOTION } from '@/shared/ui/motion/motionTokens';
 import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
+import { SuiAvatar } from '@/shared/ui/SuiMark';
 
 export const CelebrationToast = () => {
   const theme = useAppTheme();
@@ -18,8 +19,10 @@ export const CelebrationToast = () => {
   const kind = useCelebrationStore((s) => s.kind);
   const subtitle = useCelebrationStore((s) => s.subtitle);
   const { t } = useI18n();
-  const title =
-    kind === 'goal'
+  const firstStep = kind === 'first_step';
+  const title = firstStep
+    ? t('celebration.firstStep')
+    : kind === 'goal'
       ? t('celebration.goal')
       : kind === 'habit'
         ? t('celebration.habit')
@@ -33,6 +36,11 @@ export const CelebrationToast = () => {
   useEffect(() => {
     if (!visible) return;
 
+    if (firstStep && reduceMotion !== false) {
+      translateY.setValue(0);
+      opacity.setValue(1);
+      return;
+    }
     translateY.setValue(reduceMotion === false ? -120 : 0);
     opacity.setValue(0);
 
@@ -44,7 +52,7 @@ export const CelebrationToast = () => {
     });
     // Sin preferencia resuelta o con movimiento reducido, celebrá sólo con opacidad.
     const entrance =
-      reduceMotion === false
+      reduceMotion === false && !firstStep
         ? Animated.parallel([
             Animated.spring(translateY, {
               toValue: 0,
@@ -57,30 +65,57 @@ export const CelebrationToast = () => {
         : fade;
     entrance.start();
     return () => entrance.stop();
-  }, [visible, title, reduceMotion, translateY, opacity]);
+  }, [visible, title, firstStep, reduceMotion, translateY, opacity]);
 
   if (!visible) return null;
 
   return (
     <Animated.View
       pointerEvents="none"
+      accessibilityLiveRegion={firstStep ? 'polite' : undefined}
       style={[
         styles.wrap,
         {
           top: insets.top + SPACING.sm,
           opacity,
-          transform: reduceMotion === false ? [{ translateY }] : undefined,
+          transform: reduceMotion === false && !firstStep ? [{ translateY }] : undefined,
         },
       ]}
     >
-      <View style={styles.card}>
-        <View style={styles.iconWrap}>
-          <Ionicons name="sparkles" size={22} color={colors.flame} />
-        </View>
-        <View style={styles.textCol}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>{visibleSubtitle}</Text>
-        </View>
+      <View style={[styles.card, firstStep && styles.firstStep]}>
+        {firstStep ? (
+          <>
+            <Animated.View
+              style={
+                reduceMotion === false
+                  ? {
+                      transform: [
+                        {
+                          translateY: opacity.interpolate({
+                            inputRange: [0, 0.55, 1],
+                            outputRange: [0, 3, 0],
+                          }),
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            >
+              <SuiAvatar size={36} pose="nod" />
+            </Animated.View>
+            <Text style={styles.firstStepText}>{title}</Text>
+          </>
+        ) : (
+          <>
+            <View style={styles.iconWrap}>
+              <Ionicons name="sparkles" size={22} color={colors.flame} />
+            </View>
+            <View style={styles.textCol}>
+              <Text style={styles.title}>{title}</Text>
+              <Text style={styles.subtitle}>{visibleSubtitle}</Text>
+            </View>
+          </>
+        )}
       </View>
     </Animated.View>
   );
@@ -115,6 +150,8 @@ const createStyles = ({ colors, type }: AppTheme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    firstStep: { backgroundColor: colors.primaryContainer },
+    firstStepText: { ...type.labelLg, flex: 1, color: colors.onPrimaryContainer },
     textCol: {
       flex: 1,
     },

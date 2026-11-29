@@ -6,6 +6,9 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { SPACING, type AppTheme, useAppTheme } from '@/shared/theme/theme';
 import { Ionicons, type IoniconName } from '@/shared/ui/Ionicons';
 import { recordTelemetry } from '@/shared/observability/telemetry';
+import { SuiAvatar } from '@/shared/ui/SuiMark';
+import { PRODUCT_CONFIG } from '@/shared/config/product';
+import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import { OnboardingButton, OnboardingEntrance } from './OnboardingMotion';
 
 interface IntentionPickerProps {
@@ -33,6 +36,7 @@ export const IntentionPicker = ({
   const { t } = useI18n();
   const { width } = useWindowDimensions();
   const compact = width <= 340;
+  const personalityEnabled = useSettingsStore((state) => state.suiPersonalityEnabled);
 
   const choose = (intention: UserIntention) => {
     if (busy || selected === intention) return;
@@ -86,6 +90,14 @@ export const IntentionPicker = ({
         ))}
       </View>
 
+      {PRODUCT_CONFIG.suiPersonalityEnabled && personalityEnabled ? (
+        <View style={styles.suiHint}>
+          <SuiAvatar size={32} pose="curious" />
+          <Text style={styles.suiHintText} accessibilityLiveRegion="polite">
+            {t(`onboarding.sui.${selected}`)}
+          </Text>
+        </View>
+      ) : null}
       <OnboardingEntrance delay={270}>
         <OnboardingButton
           style={styles.confirm}
@@ -141,6 +153,13 @@ const createStyles = ({ colors, radius, type }: AppTheme) =>
     selectionMark: { width: 22 },
     optionTitle: { ...type.labelLg, color: colors.onSurface },
     optionDescription: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: SPACING.xs },
+    suiHint: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.sm,
+      paddingVertical: SPACING.sm,
+    },
+    suiHintText: { ...type.bodySm, color: colors.onSurfaceVariant, flex: 1 },
     confirm: {
       minHeight: 52,
       backgroundColor: colors.primary,

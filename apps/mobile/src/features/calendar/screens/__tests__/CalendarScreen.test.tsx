@@ -51,6 +51,7 @@ const mockSetDismissed = jest.fn((value: boolean) => {
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
+  useRoute: () => ({ params: undefined }),
 }));
 jest.mock('../../hooks/useGoogleCalendar', () => ({
   // El hook devuelve el contrato `ConnectionProvider`: los eventos van en

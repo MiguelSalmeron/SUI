@@ -17,6 +17,7 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import {
   isHabitDueToday,
   localDateKey,
+  recognizeFirstSave,
   useProductivityStore,
 } from '@/shared/domain/productivity/public';
 import type { Habit } from '@/shared/types/models';
@@ -51,6 +52,8 @@ export const HabitsScreen = () => {
   const goals = useProductivityStore((state) => state.goals);
   const addHabit = useProductivityStore((state) => state.addHabit);
   const updateHabit = useProductivityStore((state) => state.updateHabit);
+  const isSeeded = useProductivityStore((state) => state.isSeeded);
+  const personalizeSeeded = useProductivityStore((state) => state.personalizeSeeded);
   const toggleHabit = useProductivityStore((state) => state.toggleHabit);
   const freezeStreak = useProductivityStore((state) => state.freezeStreak);
   const removeHabit = useProductivityStore((state) => state.removeHabit);
@@ -314,8 +317,11 @@ export const HabitsScreen = () => {
         initialHabit={editingHabit}
         goals={goals}
         onSubmit={(draft) => {
-          if (editingHabit) updateHabit(editingHabit.id, draft);
-          else addHabit(draft);
+          const example = editingHabit && isSeeded(editingHabit.id);
+          const saved = editingHabit ? updateHabit(editingHabit.id, draft) : addHabit(draft);
+          if (!saved) return;
+          if (editingHabit && example) personalizeSeeded(editingHabit.id);
+          if (!editingHabit || example) recognizeFirstSave();
           setFormVisible(false);
           setEditingHabit(null);
           setFilter('today');

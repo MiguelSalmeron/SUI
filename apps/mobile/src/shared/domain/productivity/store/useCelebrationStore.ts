@@ -1,15 +1,20 @@
 import { create } from 'zustand';
+import { useIntroStore } from '@/shared/account/useIntroStore';
+import { PRODUCT_CONFIG } from '@/shared/config/product';
+import { useSettingsStore } from '@/shared/preferences/useSettingsStore';
 import type { CelebrationKind } from '../model/celebration';
 import { getCelebrationXp, playCelebrationHaptic } from '../model/celebration';
 
+type ToastKind = CelebrationKind | 'first_step';
+
 type CelebrationPayload = {
-  kind: CelebrationKind;
+  kind: ToastKind;
   subtitle?: string;
 };
 
 type CelebrationState = {
   visible: boolean;
-  kind: CelebrationKind | null;
+  kind: ToastKind | null;
   subtitle: string;
   xp: number;
   trigger: (payload: CelebrationPayload) => void;
@@ -27,8 +32,8 @@ export const useCelebrationStore = create<CelebrationState>((set) => ({
   trigger: ({ kind, subtitle }) => {
     if (hideTimer) clearTimeout(hideTimer);
 
-    const xp = getCelebrationXp(kind);
-    void playCelebrationHaptic(kind);
+    const xp = kind === 'first_step' ? 0 : getCelebrationXp(kind);
+    if (kind !== 'first_step') void playCelebrationHaptic(kind);
 
     set({
       visible: true,
@@ -49,3 +54,13 @@ export const useCelebrationStore = create<CelebrationState>((set) => ({
     set({ visible: false });
   },
 }));
+
+export const recognizeFirstSave = () => {
+  const intro = useIntroStore.getState();
+  if (!intro.introComplete || intro.firstRunGuideDismissed) return;
+
+  intro.dismissFirstRunGuide();
+  if (PRODUCT_CONFIG.suiPersonalityEnabled && useSettingsStore.getState().suiPersonalityEnabled) {
+    useCelebrationStore.getState().trigger({ kind: 'first_step' });
+  }
+};

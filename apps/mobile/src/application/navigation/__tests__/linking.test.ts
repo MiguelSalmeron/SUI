@@ -2,7 +2,9 @@ import {
   SUI_LINK_PREFIXES,
   parseCreateParam,
   parseSessionMinutesParam,
+  resolveWebLocation,
   suiLinking,
+  takeWebDestination,
 } from '../linking';
 import { useIntroStore } from '@/shared/account/useIntroStore';
 
@@ -89,6 +91,36 @@ describe('linking de Sui', () => {
       } finally {
         useIntroStore.setState({ introComplete: previous });
       }
+    });
+  });
+
+  describe('rutas web', () => {
+    beforeEach(() => {
+      useIntroStore.getState().resetIntro();
+      takeWebDestination();
+    });
+
+    afterEach(() => {
+      useIntroStore.getState().resetIntro();
+      takeWebDestination();
+    });
+
+    it.each(['/app/', '/app/index.html', '/app/metas?create=1', '/app/enfoque', '/chat'])(
+      'exige bienvenida al abrir %s',
+      (path) => {
+        expect(resolveWebLocation(path)?.routes[0]?.name).toBe('Welcome');
+      },
+    );
+
+    it('retoma la ruta interna con sus parámetros una sola vez', () => {
+      resolveWebLocation('/app/metas?create=1&extra=ignorar');
+      useIntroStore.getState().completeIntro('local', false);
+      expect(takeWebDestination()).toMatchObject({
+        payload: { name: 'Home', params: { screen: 'Goals', params: { create: true } } },
+      });
+      expect(takeWebDestination()).toBeUndefined();
+      expect(resolveWebLocation('/app/bienvenida')?.routes[0]?.name).toBe('Home');
+      expect(resolveWebLocation('/app/index.html')?.routes[0]?.name).toBe('Home');
     });
   });
 });

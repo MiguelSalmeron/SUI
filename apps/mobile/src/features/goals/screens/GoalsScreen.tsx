@@ -15,7 +15,7 @@ import { SuiDoodle } from '@/shared/ui/SuiDoodle';
 import { PromptModal } from '@/shared/ui/PromptModal';
 import { ActionSheet, type ActionSheetAction } from '@/shared/ui/ActionSheet';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { useProductivityStore } from '@/shared/domain/productivity/public';
+import { recognizeFirstSave, useProductivityStore } from '@/shared/domain/productivity/public';
 import type { Goal } from '@/shared/types/models';
 import { useI18n } from '@/shared/i18n/i18n';
 import type { MainTabParamList } from '@/shared/navigation/types';
@@ -53,6 +53,8 @@ export const GoalsScreen = () => {
   const goals = useProductivityStore((state) => state.goals);
   const addGoal = useProductivityStore((state) => state.addGoal);
   const updateGoal = useProductivityStore((state) => state.updateGoal);
+  const isSeeded = useProductivityStore((state) => state.isSeeded);
+  const personalizeSeeded = useProductivityStore((state) => state.personalizeSeeded);
   const toggleGoal = useProductivityStore((state) => state.toggleGoal);
   const addMilestone = useProductivityStore((state) => state.addMilestone);
   const toggleMilestone = useProductivityStore((state) => state.toggleMilestone);
@@ -403,8 +405,11 @@ export const GoalsScreen = () => {
         visible={formVisible}
         initialGoal={editingGoal}
         onSubmit={(draft) => {
-          if (editingGoal) updateGoal(editingGoal.id, draft);
-          else addGoal(draft);
+          const example = editingGoal && isSeeded(editingGoal.id);
+          const saved = editingGoal ? updateGoal(editingGoal.id, draft) : addGoal(draft);
+          if (!saved) return;
+          if (editingGoal && example) personalizeSeeded(editingGoal.id);
+          if (!editingGoal || example) recognizeFirstSave();
           setFormVisible(false);
           setEditingGoal(null);
           setFilter('active');
