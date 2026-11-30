@@ -112,6 +112,13 @@ describe('linking de Sui', () => {
       },
     );
 
+    it('permite abrir Bienvenida explícitamente después de completar el inicio', () => {
+      useIntroStore.getState().completeIntro('local', false);
+      expect(resolveWebLocation('/app/bienvenida')?.routes[0]?.name).toBe('Welcome');
+      expect(resolveWebLocation('/app/inicio')?.routes[0]?.name).toBe('Home');
+      expect(useIntroStore.getState().introComplete).toBe(true);
+    });
+
     it('retoma la ruta interna con sus parámetros una sola vez', () => {
       resolveWebLocation('/app/metas?create=1&extra=ignorar');
       useIntroStore.getState().completeIntro('local', false);
@@ -119,7 +126,6 @@ describe('linking de Sui', () => {
         payload: { name: 'Home', params: { screen: 'Goals', params: { create: true } } },
       });
       expect(takeWebDestination()).toBeUndefined();
-      expect(resolveWebLocation('/app/bienvenida')?.routes[0]?.name).toBe('Home');
       expect(resolveWebLocation('/app/index.html')?.routes[0]?.name).toBe('Home');
     });
   });

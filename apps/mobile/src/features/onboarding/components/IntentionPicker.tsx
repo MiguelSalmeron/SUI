@@ -16,6 +16,7 @@ interface IntentionPickerProps {
   onSelect: (intention: UserIntention) => void;
   onConfirm: () => void;
   busy?: boolean;
+  review?: boolean;
 }
 
 const intentions: { id: UserIntention; icon: IoniconName }[] = [
@@ -30,6 +31,7 @@ export const IntentionPicker = ({
   onSelect,
   onConfirm,
   busy = false,
+  review = false,
 }: IntentionPickerProps) => {
   const theme = useAppTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -42,7 +44,7 @@ export const IntentionPicker = ({
     if (busy || selected === intention) return;
     onSelect(intention);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    recordTelemetry('onboarding.intention_select', { intention });
+    if (!review) recordTelemetry('onboarding.intention_select', { intention });
   };
 
   return (
@@ -111,7 +113,9 @@ export const IntentionPicker = ({
           {busy ? (
             <ActivityIndicator size={20} color={theme.colors.onPrimary} />
           ) : (
-            <Text style={styles.confirmText}>{t('welcome.start')}</Text>
+            <Text style={styles.confirmText}>
+              {t(review ? 'welcome.returnHome' : 'welcome.start')}
+            </Text>
           )}
         </OnboardingButton>
       </OnboardingEntrance>

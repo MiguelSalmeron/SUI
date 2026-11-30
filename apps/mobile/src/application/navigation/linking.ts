@@ -87,10 +87,9 @@ let pendingDestination: string | null = null;
 const authRoutes = new Set(['Login', 'Register', 'ForgotPassword', 'MergeData', 'ProfileSetup']);
 
 export const allowsWebRoute = (name: string, intro: ReturnType<typeof useIntroStore.getState>) =>
-  name === 'Welcome'
-    ? !intro.introComplete
-    : intro.introComplete ||
-      (intro.consent !== null && name !== 'ProfileSetup' && authRoutes.has(name));
+  name === 'Welcome' ||
+  intro.introComplete ||
+  (intro.consent !== null && name !== 'ProfileSetup' && authRoutes.has(name));
 
 const rememberWebDestination = (path: string) => {
   pendingDestination = path;
@@ -123,11 +122,7 @@ export const resolveWebLocation = (path: string) => {
   const state = getStateFromPath(normalized, webConfig);
   const route = state?.routes.at(-1);
   const intro = useIntroStore.getState();
-  if (intro.introComplete) {
-    return route?.name === 'Welcome' ? getStateFromPath('/app', webConfig) : state;
-  }
-
-  if (route && allowsWebRoute(route.name, intro)) return state;
+  if (intro.introComplete || (route && allowsWebRoute(route.name, intro))) return state;
 
   if (
     route &&

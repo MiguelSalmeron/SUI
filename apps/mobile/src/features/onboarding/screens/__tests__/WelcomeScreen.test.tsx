@@ -1,6 +1,6 @@
 import { act, type ReactElement } from 'react';
 import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { Animated, BackHandler, Linking, type AccessibilityState } from 'react-native';
+import { Animated, BackHandler, Linking, Platform, type AccessibilityState } from 'react-native';
 
 // Regresión pantalla gris (APK release, Fabric): ningún componente host
 // común (View/Text/...) puede recibir Animated.Value en el style. Solo
@@ -61,7 +61,8 @@ import { PRODUCT_CONFIG } from '@/shared/config/product';
 import { WelcomeScreen } from '../WelcomeScreen';
 import { AccountDecisionView } from '../../components/AccountDecisionView';
 
-const navigation = { navigate: jest.fn(), replace: jest.fn() } as never;
+const replace = jest.fn();
+const navigation = { navigate: jest.fn(), replace } as never;
 const route = { key: 'welcome', name: 'Welcome' } as never;
 
 const isAnimatedLeaf = (value: unknown): boolean =>
@@ -154,6 +155,28 @@ describe('Onboarding sin valores animados en hosts comunes', () => {
 
     expect(textsOf(renderer?.root as ReactTestInstance)).toContain('welcome.start');
     expect(describeOffenders(renderer?.root as ReactTestInstance)).toEqual([]);
+  });
+
+  it('reabrir la bienvenida web permite verla sin modificar la cuenta ni la intención', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const intro = useIntroStore.getState();
+    intro.setUserIntention('habit');
+    intro.registerAccount(true);
+    const saved = useIntroStore.getState();
+
+    await act(async () => {
+      renderer = create(<WelcomeScreen navigation={navigation} route={route} />) as typeof renderer;
+    });
+
+    const root = renderer!.root;
+    expect(textsOf(root)).toContain('welcome.review');
+    expect(textsOf(root)).not.toContain('welcome.start');
+    expect(textsOf(root)).not.toContain('welcome.alreadyHaveAccountPrompt');
+    pressButtonWithText(root, 'onboarding.intentions.agenda');
+    pressButtonWithText(root, 'welcome.returnHome');
+
+    expect(replace).toHaveBeenCalledWith('Home');
+    expect(useIntroStore.getState()).toBe(saved);
   });
 
   it('Welcome paso 2 (AccountDecision) monta sin offenders', async () => {

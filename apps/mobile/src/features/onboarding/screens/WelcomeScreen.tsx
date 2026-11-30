@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/shared/navigation/types';
@@ -31,6 +31,7 @@ export const WelcomeScreen = ({ navigation }: Props) => {
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { locale, t } = useI18n();
+  const [review] = useState(() => Platform.OS === 'web' && useIntroStore.getState().introComplete);
   const acceptPolicy = useIntroStore((state) => state.acceptPolicy);
   const completeIntro = useIntroStore((state) => state.completeIntro);
   const setUserIntention = useIntroStore((state) => state.setUserIntention);
@@ -100,8 +101,8 @@ export const WelcomeScreen = ({ navigation }: Props) => {
     [],
   );
   useEffect(() => {
-    recordTelemetry('onboarding.step_view', { step: currentStep });
-  }, [currentStep]);
+    if (!review) recordTelemetry('onboarding.step_view', { step: currentStep });
+  }, [currentStep, review]);
   useEffect(() => {
     if (currentStep === 0) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -160,7 +161,9 @@ export const WelcomeScreen = ({ navigation }: Props) => {
           <View style={styles.backButton} />
         )}
         <Text accessibilityLiveRegion="polite" style={styles.stepLabel}>
-          {t('welcome.step', { current: currentStep + 1, total: totalSteps })}
+          {review
+            ? t('welcome.review')
+            : t('welcome.step', { current: currentStep + 1, total: totalSteps })}
         </Text>
         <View style={styles.backButton} />
       </View>
@@ -229,23 +232,26 @@ export const WelcomeScreen = ({ navigation }: Props) => {
                 <IntentionPicker
                   selected={selectedIntention}
                   onSelect={setSelectedIntention}
-                  onConfirm={() => changeStep(1)}
+                  onConfirm={() => (review ? navigation.replace('Home') : changeStep(1))}
+                  review={review}
                   busy={transitioning}
                 />
-                <OnboardingEntrance delay={270}>
-                  <OnboardingButton
-                    style={styles.loginLink}
-                    disabled={transitioning}
-                    onPress={() => handleOpenAuth('Login')}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t('welcome.alreadyHaveAccountPrompt')} ${t('welcome.loginAction')}`}
-                  >
-                    <Text style={styles.subtitle}>
-                      {t('welcome.alreadyHaveAccountPrompt')}{' '}
-                      <Text style={styles.linkText}>{t('welcome.loginAction')}</Text>
-                    </Text>
-                  </OnboardingButton>
-                </OnboardingEntrance>
+                {!review ? (
+                  <OnboardingEntrance delay={270}>
+                    <OnboardingButton
+                      style={styles.loginLink}
+                      disabled={transitioning}
+                      onPress={() => handleOpenAuth('Login')}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${t('welcome.alreadyHaveAccountPrompt')} ${t('welcome.loginAction')}`}
+                    >
+                      <Text style={styles.subtitle}>
+                        {t('welcome.alreadyHaveAccountPrompt')}{' '}
+                        <Text style={styles.linkText}>{t('welcome.loginAction')}</Text>
+                      </Text>
+                    </OnboardingButton>
+                  </OnboardingEntrance>
+                ) : null}
               </View>
             ) : (
               <AccountDecisionView
