@@ -134,8 +134,7 @@ Consulta [API, persistencia y tema](api-and-theme.md) para claves y estructuras.
 
 `apps/functions/src/index.ts` registra Chat, sync productividad, conexiones Calendar y eliminación de cuenta. App Check inicia en monitor; producción migra a enforcement tras verificar clientes.
 
-Cliente y CI usan Node 22. Functions conserva runtime Node 20; cambiar runtime de
-deploy queda fuera de este hardening.
+Cliente, CI y Functions usan Node 22.
 
 Antes de desplegar:
 
