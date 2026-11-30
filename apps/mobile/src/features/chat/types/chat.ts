@@ -1,3 +1,4 @@
+import type { FocusTarget } from '@/shared/focus/focusTypes';
 import type { ChatPlanProposal } from '@sui/contracts';
 import type {
   ApplyChatPlanInput,
@@ -25,8 +26,14 @@ export interface ChatPlanDraft {
   invalidated?: boolean;
 }
 
+export interface ChatFocusOffer {
+  target: FocusTarget;
+  minutes: number;
+}
+
 export interface ChatMessage {
   plan?: ChatPlanDraft;
+  focus?: ChatFocusOffer;
   id: string;
   role: ChatRole;
   content: string;
@@ -46,6 +53,8 @@ export const CONTEXT_WINDOW = 10;
 
 /** Límite de caracteres del input del usuario (control de costos/tokens). */
 export const MAX_INPUT_CHARS = 1000;
+
+export const CHAT_CONTENT_WIDTH = 720;
 
 /**
  * "Ficha de Estado Emocional": contexto derivado del onboarding que se inyecta

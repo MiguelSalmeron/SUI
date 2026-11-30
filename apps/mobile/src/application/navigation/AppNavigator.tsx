@@ -130,9 +130,7 @@ export const AppNavigator = () => {
             name="Chat"
             component={ChatScreen}
             options={{
-              ...standardHeader,
-              title: 'Sui',
-              headerBackTitle: t('nav.backHome'),
+              headerShown: false,
               animation: 'fade_from_bottom',
               animationDuration: 260,
             }}

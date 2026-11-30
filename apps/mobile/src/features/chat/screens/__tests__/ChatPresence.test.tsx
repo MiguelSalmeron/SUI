@@ -1,21 +1,25 @@
+import type { ReactElement } from 'react';
 import { ChatPlanCard } from '../../components/ChatPlanCard';
 import { hasActivePomodoroSession } from '@/features/pomodoro/public';
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 jest.mock('../../components/ChatPlanCard', () => ({ ChatPlanCard: jest.fn(() => null) }));
 jest.mock('@/features/pomodoro/public', () => ({
   hasActivePomodoroSession: jest.fn(() => false),
-  usePomodoroStore: { getState: () => ({}) },
+  usePomodoroStore: { getState: () => ({ setFocusTarget: mockSetFocusTarget }) },
 }));
+const mockSetFocusTarget = jest.fn();
 import { FlatList, StyleSheet } from 'react-native';
+import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { ChatScreen, dayLabelForMessage } from '../ChatScreen';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
-import type { ChatMessage } from '../../types/chat';
+import type { ChatFocusOffer, ChatMessage } from '../../types/chat';
 import { ChatInput } from '../../components/ChatInput';
 import { ChatMessage as ChatMessageComponent } from '../../components/ChatMessage';
 import { streamChat } from '../../services/chatStream';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CHAT_DRAFT_KEY } from '../../services/chatDraft';
+import { CHAT_DRAFT_KEY, saveChatDraft } from '../../services/chatDraft';
 import { detectCrisis } from '../../services/crisisDetection';
 
 jest.mock('@/shared/theme/theme', () => ({
@@ -44,10 +48,15 @@ jest.mock('@/features/auth/public', () => ({
 }));
 jest.mock('@/shared/domain/productivity/public', () => ({
   localDateKey: (date = new Date()) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
-  useProductivityStore: (selector: (state: object) => unknown) => selector(mockProductivity),
+  useProductivityStore: Object.assign(
+    (selector: (state: object) => unknown) => selector(mockProductivity),
+    {
+      getState: () => mockProductivity,
+    },
+  ),
 }));
 const mockProductivity = {
-  goals: [{ completed: false, title: 'Proyecto', progress: 20 }],
+  goals: [{ id: 'g1', completed: false, title: 'Proyecto', progress: 20 }],
   habits: [] as { title: string; completed: boolean; streak: number }[],
   streak: 0,
   localLoaded: true,
@@ -78,6 +87,11 @@ const assistant = (content = '', streaming = true): ChatMessage => ({
   streaming,
   createdAt: 0,
 });
+const openClearMenu = async (screen: Awaited<ReturnType<typeof render>>) => {
+  await fireEvent.press(screen.getByRole('button', { name: 'chat.options' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'chat.clearTitle' }));
+};
+
 const mockChatState = {
   messages: [assistant()],
   streamingId: 'a1' as string | null,
@@ -122,10 +136,10 @@ describe('ChatScreen v2', () => {
         message.id === id ? { ...message, content: message.content + delta } : message,
       );
     });
-    mockChatState.finalizeAssistant.mockImplementation((id: string) => {
+    mockChatState.finalizeAssistant.mockImplementation((id: string, focus?: ChatFocusOffer) => {
       mockChatState.streamingId = null;
       mockChatState.messages = mockChatState.messages.map((message) =>
-        message.id === id ? { ...message, streaming: false } : message,
+        message.id === id ? { ...message, streaming: false, focus } : message,
       );
     });
     mockChatState.markError.mockImplementation((id: string) => {
@@ -198,9 +212,7 @@ describe('ChatScreen v2', () => {
     const input = () => jest.mocked(ChatInput).mock.calls.at(-1)![0];
     await act(async () => input().onChangeText('Mi borrador'));
     expect(modal().visible).toBe(false);
-    await act(async () =>
-      navigation.setOptions.mock.calls.at(-1)![0].headerRight().props.onPress(),
-    );
+    await openClearMenu(screen);
     expect(modal().visible).toBe(true);
     expect(modal().title).toBe('chat.clearTitle');
     expect(modal().confirmLabel).toBe('chat.delete');
@@ -225,9 +237,7 @@ describe('ChatScreen v2', () => {
     mockChatState.streamingId = 'a1';
     await act(async () => input().onSend('Hola'));
     await act(async () => input().onChangeText('Próximo mensaje'));
-    await act(async () =>
-      navigation.setOptions.mock.calls.at(-1)![0].headerRight().props.onPress(),
-    );
+    await openClearMenu(screen);
     await act(async () => modal().onConfirm());
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(mockChatState.clear).toHaveBeenCalledTimes(1);
@@ -239,8 +249,16 @@ describe('ChatScreen v2', () => {
 
   const input = () => jest.mocked(ChatInput).mock.calls.at(-1)![0];
   const message = () => jest.mocked(ChatMessageComponent).mock.calls.at(-1)![0];
+  const mascot = () =>
+    (
+      message().avatar as ReactElement<{
+        presence: string;
+        speakSignal: number;
+        showName: boolean;
+      }>
+    ).props;
   const mount = async () => {
-    const navigation = { goBack: jest.fn(), setOptions: jest.fn() };
+    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
     const screen = await render(<ChatScreen navigation={navigation} />);
     const refresh = () => screen.rerender(<ChatScreen navigation={{ ...navigation }} />);
     const send = async (text = 'Hola') => {
@@ -250,23 +268,22 @@ describe('ChatScreen v2', () => {
     return { screen, navigation, refresh, send };
   };
 
-  it('header habla sólo con texto recibido; primer chunk rápido sustituye espera', async () => {
+  it('mascota en la respuesta habla sólo con texto recibido; primer chunk rápido sustituye espera', async () => {
     jest.mocked(streamChat).mockImplementation(async (_payload, callbacks) => {
       callbacks.onChunk('Hola');
       return { cancel: jest.fn() };
     });
-    const { screen, navigation, send } = await mount();
+    const { screen, send } = await mount();
     await act(async () => input().onChangeText('Hola'));
     await send();
     expect(message().message.content).toBe('Hola');
     expect(message().waitingText).toBeNull();
     expect(message().isActive).toBe(true);
-    expect(navigation.setOptions.mock.calls.some(([options]) => options.headerLeft)).toBe(false);
-    expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props).toEqual({
+    expect(mascot()).toMatchObject({
       presence: 'speaking',
       speakSignal: 1,
       label: null,
-      showAvatar: true,
+      showName: false,
     });
     await screen.unmount();
   });
@@ -279,12 +296,10 @@ describe('ChatScreen v2', () => {
           resolve = done;
         }),
     );
-    const { screen, navigation, send, refresh } = await mount();
+    const { screen, send, refresh } = await mount();
     await send();
-    expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props.presence).toBe(
-      'reading',
-    );
-    expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props.speakSignal).toBe(0);
+    expect(mascot().presence).toBe('reading');
+    expect(mascot().speakSignal).toBe(0);
     expect(message().waitingText).toBe('chat.activity.goals');
     const payload = jest.mocked(streamChat).mock.calls.at(-1)![0];
     expect(payload[0].content).toContain('Proyecto (20%)');
@@ -292,12 +307,32 @@ describe('ChatScreen v2', () => {
     expect(message().waitingText).toBe('chat.activity.goals');
     await act(async () => resolve({ cancel: jest.fn() }));
     expect(message().waitingText).toBe('chat.activity.waiting');
-    expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props.presence).toBe(
-      'thinking',
-    );
+    expect(mascot().presence).toBe('thinking');
     await act(async () => jest.mocked(streamChat).mock.calls.at(-1)![1].onChunk('Paso'));
     await refresh();
     expect(message().waitingText).toBeNull();
+    await screen.unmount();
+  });
+
+  it('retoma el objetivo tipado tras finalizar y abre una sesión lista para iniciar', async () => {
+    const focus: ChatFocusOffer = { target: { kind: 'goal', goalId: 'g1' }, minutes: 20 };
+    await saveChatDraft('Quiero dedicarle veinte minutos.', focus);
+    const { screen, navigation, send, refresh } = await mount();
+
+    await send('Quiero dedicarle veinte minutos.');
+    expect(screen.queryByText('chat.openFocus')).toBeNull();
+    const { onChunk, onDone } = jest.mocked(streamChat).mock.calls.at(-1)![1];
+    await act(async () => {
+      onChunk('Empezá por una sola tarea.');
+      onDone();
+    });
+    await refresh();
+    await fireEvent.press(screen.getByText('chat.openFocus'));
+    expect(mockSetFocusTarget).toHaveBeenCalledWith(focus.target, 20);
+    expect(navigation.navigate).toHaveBeenCalledWith('Pomodoro', {
+      target: focus.target,
+      sessionMinutes: 20,
+    });
     await screen.unmount();
   });
 
@@ -395,7 +430,7 @@ describe('ChatScreen v2', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
   });
 
-  it('cuatro quick actions rellenan y enfocan, nunca envían; visibles también idle', async () => {
+  it('cuatro acciones rellenan y enfocan solo en el chat vacío', async () => {
     const focus = jest.fn();
     jest.mocked(ChatInput).mockImplementation((props) => {
       (props.inputRef as { current: unknown }).current = { focus };
@@ -413,7 +448,7 @@ describe('ChatScreen v2', () => {
     expect(screen.queryByText('chat.quick.plan')).toBeNull();
     await act(async () => jest.mocked(streamChat).mock.calls.at(-1)![1].onDone());
     await refresh();
-    expect(screen.getByText('chat.quick.plan')).toBeTruthy();
+    expect(screen.queryByTestId('chat-empty-suggestion')).toBeNull();
     await act(async () => input().onChangeText('Escribiendo'));
     expect(screen.queryByText('chat.quick.plan')).toBeNull();
     await screen.unmount();
@@ -426,11 +461,10 @@ describe('ChatScreen v2', () => {
       const previous = PRODUCT_CONFIG.chatPlanProposalsEnabled;
       Object.assign(PRODUCT_CONFIG, { chatPlanProposalsEnabled: enabled });
       try {
-        const { screen, navigation } = await mount();
+        const { screen } = await mount();
         expect(screen.getAllByTestId('chat-empty-suggestion')).toHaveLength(4);
-        expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props.showAvatar).toBe(
-          false,
-        );
+        expect(screen.getAllByTestId('chat-empty-mascot')).toHaveLength(1);
+        expect(ChatMessageComponent).not.toHaveBeenCalled();
         const labels = enabled
           ? ['chat.plan.idea', 'chat.plan.split', 'chat.quick.now', 'chat.quick.habit']
           : ['chat.quick.plan', 'chat.quick.now', 'chat.quick.goals', 'chat.quick.habit'];
@@ -501,7 +535,7 @@ describe('ChatScreen v2', () => {
   it.each([31, 32, 33])(
     'arrastre evalúa distancia %s dp desde comienzo; enviar y limpiar restauran seguimiento',
     async (distance) => {
-      const { screen, send, refresh, navigation } = await mount();
+      const { screen, send, refresh } = await mount();
       await send();
       const list = () => screen.getByTestId('chat-messages').props;
       await act(async () =>
@@ -528,9 +562,7 @@ describe('ChatScreen v2', () => {
         }),
       );
       expect(screen.getByTestId('chat-jump-to-end')).toBeTruthy();
-      const clearButton = navigation.setOptions.mock.calls.at(-1)![0].headerRight();
-      expect(StyleSheet.flatten(clearButton.props.style)).toMatchObject({ width: 44, height: 44 });
-      await act(async () => clearButton.props.onPress());
+      await openClearMenu(screen);
       await act(async () => jest.mocked(ConfirmModal).mock.calls.at(-1)![0].onConfirm());
       expect(screen.queryByTestId('chat-jump-to-end')).toBeNull();
       await screen.unmount();
@@ -538,14 +570,12 @@ describe('ChatScreen v2', () => {
   );
 
   it('crisis conserva borrador y no abre request', async () => {
-    const { screen, navigation } = await mount();
+    const { screen } = await mount();
     await act(async () => input().onChangeText('Texto sensible'));
     jest.mocked(detectCrisis).mockReturnValue(true);
     await act(async () => input().onSend('Texto sensible'));
     expect(input().text).toBe('Texto sensible');
-    expect(navigation.setOptions.mock.calls.at(-1)![0].headerTitle().props.presence).toBe(
-      'concern',
-    );
+    expect(jest.mocked(SuiAnimatedMark).mock.calls.at(-1)![0].pose).toBe('concern');
     expect(streamChat).not.toHaveBeenCalled();
     expect(mockChatState.addUserMessage).not.toHaveBeenCalled();
     await screen.unmount();

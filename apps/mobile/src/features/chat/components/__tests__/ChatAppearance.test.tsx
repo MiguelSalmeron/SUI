@@ -38,7 +38,8 @@ it.each([
       <ChatMessage message={{ id: 'u', role: 'user', content, createdAt: 0 }} />,
     );
     const surface = user.getByTestId('chat-user-surface').props.style;
-    expect(surface.backgroundColor).toBe(base.colors.surfaceContainerLow);
+    expect(surface.backgroundColor).toBeUndefined();
+    expect(user.getByText(content).props.selectable).toBe(true);
     expect(surface.borderBottomRightRadius).toBeUndefined();
     expect(user.getByText(content).props.style).toEqual(
       expect.objectContaining({

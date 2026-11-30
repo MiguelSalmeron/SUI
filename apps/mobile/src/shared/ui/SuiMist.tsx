@@ -3,7 +3,7 @@ import { StyleSheet } from 'react-native';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useAppTheme } from '@/shared/theme/theme';
 
-export const SuiMist = () => {
+export const SuiMist = ({ blueOnly = false }: { blueOnly?: boolean }) => {
   const { colors, scheme } = useAppTheme();
   const gradientId = useId().replace(/:/g, '');
   const opacity = scheme === 'dark' ? 0.25 : 0.6;
@@ -26,7 +26,7 @@ export const SuiMist = () => {
           <Stop offset="1" stopColor={colors.primaryContainer} stopOpacity={0} />
         </RadialGradient>
       </Defs>
-      <Rect width="100%" height="100%" fill={`url(#${gradientId}-flame)`} />
+      {!blueOnly ? <Rect width="100%" height="100%" fill={`url(#${gradientId}-flame)`} /> : null}
       <Rect width="100%" height="100%" fill={`url(#${gradientId}-blue)`} />
     </Svg>
   );

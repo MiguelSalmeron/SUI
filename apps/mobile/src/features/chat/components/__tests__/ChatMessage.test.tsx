@@ -40,7 +40,7 @@ jest.mock('@/shared/ui/motion/useReduceMotion', () => ({ useReduceMotion: () => 
 const baseTime = 1759792800000;
 
 describe('ChatMessage', () => {
-  it('muestra superficie discreta del usuario sin acciones', async () => {
+  it('muestra texto plano y seleccionable con autor', async () => {
     const screen = await render(
       <ChatMessage
         message={{ id: 'u1', role: 'user', content: 'Me cuesta arrancar', createdAt: baseTime }}
@@ -48,9 +48,9 @@ describe('ChatMessage', () => {
     );
 
     expect(screen.getByText('Me cuesta arrancar')).toBeTruthy();
-    expect(screen.getByTestId('chat-user-surface').props.style).toEqual(
-      expect.objectContaining({ backgroundColor: '#eee', borderRadius: 18 }),
-    );
+    expect(screen.getByTestId('chat-user-surface').props.style.backgroundColor).toBeUndefined();
+    expect(screen.getByText('chat.you')).toBeTruthy();
+    expect(screen.getByText('Me cuesta arrancar').props.selectable).toBe(true);
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'chat.retry' })).toBeNull();
   });
@@ -94,8 +94,7 @@ describe('ChatMessage', () => {
     expect(screen.getByRole('button', { name: 'chat.copied' })).toBeTruthy();
   });
 
-  it('mientras llega el stream muestra detener en vez de copiar', async () => {
-    const onStop = jest.fn();
+  it('mientras llega el stream conserva el texto y el control queda en el compositor', async () => {
     const screen = await render(
       <ChatMessage
         message={{
@@ -106,15 +105,13 @@ describe('ChatMessage', () => {
           streaming: true,
         }}
         isLastAssistant
-        onStop={onStop}
       />,
     );
 
     expect(screen.getByText('Voy ')).toBeTruthy();
-    expect(screen.getByTestId('streaming-cursor', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByTestId('chat-response-text').props.selectable).toBe(true);
     expect(SuiAvatar).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByRole('button', { name: 'chat.stop' }));
-    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'chat.stop' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();
   });
 
@@ -128,7 +125,7 @@ describe('ChatMessage', () => {
     );
     expect(waiting.getByText('chat.thinking')).toBeTruthy();
     expect(waiting.getByTestId('chat-thinking', { includeHiddenElements: true })).toBeTruthy();
-    expect(waiting.queryByTestId('streaming-cursor', { includeHiddenElements: true })).toBeNull();
+    expect(waiting.queryByTestId('chat-response-text')).toBeNull();
 
     const failed = await render(
       <ChatMessage

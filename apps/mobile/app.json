@@ -63,6 +63,7 @@
       "expo-secure-store",
       "@sentry/react-native",
       "expo-status-bar",
+      "./modules/sui-dictation/app.plugin.js",
       [
         "expo-image-picker",
         {

@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import type { RefObject } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
-import { AppTheme, SCREEN_MAX_CONTENT_WIDTH, SPACING, useAppTheme } from '@/shared/theme/theme';
-import { MAX_INPUT_CHARS } from '../types/chat';
+import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
+import { CHAT_CONTENT_WIDTH, MAX_INPUT_CHARS } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 
 export const COUNTER_VISIBLE_AT = 900;
@@ -16,6 +16,14 @@ interface Props {
   onSend: (text: string) => void;
   onStop: () => void;
   inputRef?: RefObject<TextInput | null>;
+  voice?: {
+    active: boolean;
+    processing: boolean;
+    status?: string;
+    onStart: () => void;
+    onStop: () => void;
+    onCancel: () => void;
+  };
 }
 
 /**
@@ -26,7 +34,7 @@ interface Props {
  * que podás seguir escribiendo; el vaciado vive en la pantalla, después de
  * pasar la crisis.
  */
-export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }: Props) => {
+export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef, voice }: Props) => {
   const theme = useAppTheme();
   const { colors } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -36,7 +44,7 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
   const isStopping = busy;
   // Fijate que en streaming el botón siempre está habilitado como detener,
   // aunque el campo esté vacío: detener no necesita texto.
-  const sendDisabled = isStopping ? false : trimmedLength === 0;
+  const sendDisabled = !isStopping && (trimmedLength === 0 || !!voice?.active);
   const nearLimit = text.length >= 950;
 
   const submit = () => {
@@ -45,6 +53,7 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
       onStop();
       return;
     }
+    if (voice?.active) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     // El vaciado lo hace la pantalla después de pasar detectCrisis, así el
@@ -64,11 +73,28 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
           onChangeText={onChangeText}
           maxLength={MAX_INPUT_CHARS}
           multiline
-          editable
+          editable={!voice?.active}
+          accessibilityLabel={t('chat.inputPlaceholder')}
           returnKeyType="send"
           blurOnSubmit
           onSubmitEditing={submit}
         />
+        {voice ? (
+          <TouchableOpacity
+            style={[styles.micButton, voice.active && styles.micActive]}
+            onPress={voice.active ? voice.onStop : voice.onStart}
+            disabled={busy || voice.processing}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy || voice.processing }}
+            accessibilityLabel={voice.active ? t('chat.voice.finish') : t('chat.voice.start')}
+          >
+            <Ionicons
+              name={voice.active ? 'stop' : 'mic-outline'}
+              size={21}
+              color={voice.active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+            />
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           style={[
             styles.sendButton,
@@ -90,11 +116,28 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef }
                 ? colors.onSurfaceVariant
                 : isStopping
                   ? colors.onPrimary
-                  : colors.onFlame
+                  : colors.onPrimary
             }
           />
         </TouchableOpacity>
       </View>
+      {voice?.status ? (
+        <View style={styles.voiceStatus}>
+          <Text accessibilityLiveRegion="polite" style={styles.voiceLabel}>
+            {voice.status}
+          </Text>
+          {voice.active ? (
+            <TouchableOpacity
+              onPress={voice.onCancel}
+              style={styles.cancelVoice}
+              accessibilityRole="button"
+              accessibilityLabel={t('chat.voice.cancel')}
+            >
+              <Ionicons name="close" size={18} color={colors.onSurfaceVariant} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
       {text.length >= COUNTER_VISIBLE_AT && (
         <Text
           style={[styles.counter, nearLimit && styles.counterNearLimit]}
@@ -111,12 +154,11 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
   StyleSheet.create({
     wrapper: {
       width: '100%',
-      maxWidth: SCREEN_MAX_CONTENT_WIDTH,
+      maxWidth: CHAT_CONTENT_WIDTH,
       alignSelf: 'center',
       paddingHorizontal: SPACING.md,
       paddingTop: SPACING.sm,
       paddingBottom: SPACING.sm,
-      backgroundColor: colors.background,
     },
     capsule: {
       flexDirection: 'row',
@@ -141,10 +183,26 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
       width: 44,
       height: 44,
       borderRadius: 22,
-      backgroundColor: colors.flame,
+      backgroundColor: colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },
+    micButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    micActive: { backgroundColor: colors.primaryContainer },
+    voiceStatus: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SPACING.sm },
+    voiceLabel: {
+      ...type.bodySm,
+      flex: 1,
+      color: colors.onSurfaceVariant,
+      paddingVertical: SPACING.xs,
+    },
+    cancelVoice: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     stopButton: { backgroundColor: colors.primary },
     sendButtonDisabled: {
       backgroundColor: colors.surfaceContainerHighest,

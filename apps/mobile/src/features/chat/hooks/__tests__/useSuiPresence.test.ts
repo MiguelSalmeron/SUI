@@ -79,14 +79,19 @@ describe('useSuiPresence', () => {
   });
 
   it.each(['', 'borrador'])(
-    'fin o cancelación → warm una vez, luego estado de borrador %s',
+    'fin correcto → warm una vez, luego estado de borrador %s',
     async (draft) => {
       const initialProps = { ...base, draft, streamingMessage: assistant('Hola') };
       const { result, rerender, unmount } = await renderHook(
         (props: Props) => useSuiPresence(props),
         { initialProps },
       );
-      await rerender({ ...base, draft, lastAssistant: assistant('Hola', { streaming: false }) });
+      await rerender({
+        ...base,
+        draft,
+        completedAssistantId: 'a1',
+        lastAssistant: assistant('Hola', { streaming: false }),
+      });
       expect(result.current.presence).toBe('warm');
       const signal = result.current.speakSignal;
       await act(async () => jest.advanceTimersByTime(599));
@@ -94,7 +99,12 @@ describe('useSuiPresence', () => {
       await act(async () => jest.advanceTimersByTime(1));
       expect(result.current.presence).toBe(draft ? 'listening' : 'resting');
       expect(result.current.speakSignal).toBe(signal);
-      await rerender({ ...base, draft, lastAssistant: assistant('Hola', { streaming: false }) });
+      await rerender({
+        ...base,
+        draft,
+        completedAssistantId: 'a1',
+        lastAssistant: assistant('Hola', { streaming: false }),
+      });
       expect(result.current.presence).not.toBe('warm');
       await unmount();
       expect(clearTimeout).toHaveBeenCalledWith(warmTimers()[0]);
@@ -128,14 +138,18 @@ describe('useSuiPresence', () => {
       { initialProps: { ...base, streamingMessage: assistant('Hola') } },
     );
     const finished = assistant('Hola', { streaming: false });
-    await rerender({ ...base, lastAssistant: finished });
+    await rerender({ ...base, lastAssistant: finished, completedAssistantId: finished.id });
     expect(result.current.presence).toBe('warm');
     await rerender({ ...base, lastAssistant: finished, overlayVisible: true });
     expect(result.current.presence).toBe('concern');
     expect(clearTimeout).toHaveBeenCalledWith(warmTimers()[0]);
     await rerender({ ...base, streamingMessage: assistant('Más', { id: 'a2' }) });
     expect(result.current.presence).toBe('speaking');
-    await rerender({ ...base, lastAssistant: assistant('Más', { id: 'a2', streaming: false }) });
+    await rerender({
+      ...base,
+      completedAssistantId: 'a2',
+      lastAssistant: assistant('Más', { id: 'a2', streaming: false }),
+    });
     expect(result.current.presence).toBe('warm');
     await unmount();
     expect(clearTimeout).toHaveBeenCalledWith(warmTimers().at(-1));

@@ -247,7 +247,7 @@ export const OverviewScreen = () => {
     if (!bubble.context || openingChat.current) return;
     openingChat.current = true;
     try {
-      await saveChatDraft(t(bubble.context.draftKey, bubble.context.values));
+      await saveChatDraft(t(bubble.context.draftKey, bubble.context.values), bubble.context.focus);
       navigation.navigate('Chat', { focusInput: true });
     } catch {
       Alert.alert(t('home.bubble.draftErrorTitle'), t('home.bubble.draftError'));

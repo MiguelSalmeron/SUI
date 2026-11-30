@@ -16,6 +16,8 @@ type Props = {
   waitingPhase: 'thinking' | 'remembering' | null;
   overlayVisible: boolean;
   draft: string;
+  completedAssistantId?: string | null;
+  dictating?: boolean;
 };
 
 export const useSuiPresence = ({
@@ -24,10 +26,12 @@ export const useSuiPresence = ({
   waitingPhase,
   overlayVisible,
   draft,
+  completedAssistantId,
+  dictating = false,
 }: Props) => {
   const [speakSignal, setSpeakSignal] = useState(0);
   const [warmId, setWarmId] = useState<string | null>(null);
-  const previousStreamId = useRef<string | undefined>(undefined);
+  const lastWarmed = useRef<string | undefined>(undefined);
   const previousText = useRef({ id: '', content: '' });
   const lastSpeakAt = useRef(-Infinity);
   const streamId = streamingMessage?.id;
@@ -35,16 +39,22 @@ export const useSuiPresence = ({
   const assistantId = lastAssistant?.id;
 
   useEffect(() => {
-    const endedId = previousStreamId.current;
-    previousStreamId.current = streamId;
-    if (!endedId || streamId || endedId !== assistantId || error || overlayVisible) {
+    if (
+      !completedAssistantId ||
+      streamId ||
+      completedAssistantId !== assistantId ||
+      error ||
+      overlayVisible
+    ) {
       setWarmId(null);
       return;
     }
-    setWarmId(endedId);
+    if (lastWarmed.current === completedAssistantId) return;
+    lastWarmed.current = completedAssistantId;
+    setWarmId(completedAssistantId);
     const warmTimer = setTimeout(() => setWarmId(null), WARM_DURATION_MS);
     return () => clearTimeout(warmTimer);
-  }, [streamId, assistantId, error, overlayVisible]);
+  }, [streamId, assistantId, completedAssistantId, error, overlayVisible]);
 
   const presence: PresenceState =
     overlayVisible || error
@@ -57,7 +67,7 @@ export const useSuiPresence = ({
             ? 'thinking'
             : !streamId && warmId && warmId === assistantId
               ? 'warm'
-              : draft.trim().length > 0
+              : dictating || draft.trim().length > 0
                 ? 'listening'
                 : 'resting';
   const content = streamingMessage?.content ?? '';

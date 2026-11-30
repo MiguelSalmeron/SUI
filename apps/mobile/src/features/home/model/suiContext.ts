@@ -2,6 +2,7 @@ import { localDateKey } from '@/shared/domain/productivity/pure';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import type { Goal, Habit, TimelineItem } from '@/shared/types/models';
 import type { PlanStep } from './dayPlan';
+import type { FocusTarget } from '@/shared/focus/focusTypes';
 import type { SuiMemorySignal } from '@/shared/sui/suiMemory';
 
 export type SuiContextKind =
@@ -12,6 +13,7 @@ export interface SuiContext {
   messageKey: TranslationKey;
   draftKey: TranslationKey;
   values: Record<string, string | number>;
+  focus?: { target: FocusTarget; minutes: number };
 }
 
 export interface SuiContextInput {
@@ -77,7 +79,12 @@ export const selectSuiContext = ({
   });
   const title = step?.title.trim().slice(0, 60);
 
-  if (pending >= 5 && title) return context('carga_alta', { pending, title, minutes: 15 });
+  if (pending >= 5 && step && title) {
+    return {
+      ...context('carga_alta', { pending, title, minutes: 15 }),
+      focus: { target: step.target, minutes: 15 },
+    };
+  }
   if (completed >= 3 && completed / items.size >= 0.5) {
     return context('celebracion', { done: completed, total: items.size });
   }
@@ -85,5 +92,6 @@ export const selectSuiContext = ({
 
   const minute = now.getHours() * 60 + now.getMinutes();
   if (minute < 7 * 60 || minute >= 20 * 60) return null;
-  return context('oportunidad', { title, minutes: Math.min(20, step.blockMinutes) });
+  const minutes = Math.min(20, step.blockMinutes);
+  return { ...context('oportunidad', { title, minutes }), focus: { target: step.target, minutes } };
 };

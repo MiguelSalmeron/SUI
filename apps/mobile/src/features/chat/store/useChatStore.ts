@@ -3,7 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isEstimatedMinutes, parseChatPlan, type ChatPlanProposal } from '@sui/contracts';
 import { runStorageTask } from '@/shared/infrastructure/storage/storageTasks';
-import { ChatMessage, CHAT_TTL_MS, type ChatPlanDraft } from '../types/chat';
+import { ChatMessage, CHAT_TTL_MS, type ChatPlanDraft, type ChatFocusOffer } from '../types/chat';
+
+import { isChatFocusOffer } from '../services/chatDraft';
 
 export const CHAT_STORAGE_KEY = 'sui-chat-v1';
 
@@ -94,7 +96,7 @@ interface ChatState {
   addUserMessage: (content: string) => string;
   startAssistantMessage: () => string;
   appendChunk: (id: string, chunk: string) => void;
-  finalizeAssistant: (id: string) => void;
+  finalizeAssistant: (id: string, focus?: ChatFocusOffer) => void;
   markError: (id: string) => void;
   /** Saca un mensaje del hilo (se usa al reintentar: se borra la respuesta fallida). */
   removeMessage: (id: string) => void;
@@ -179,10 +181,14 @@ export const useChatStore = create<ChatState>()(
           messages: s.messages.map((m) => (m.id === id ? { ...m, content: m.content + chunk } : m)),
         })),
 
-      finalizeAssistant: (id) =>
+      finalizeAssistant: (id, focus) =>
         set((s) => ({
           streamingId: null,
-          messages: s.messages.map((m) => (m.id === id ? { ...m, streaming: false } : m)),
+          messages: s.messages.map((m) =>
+            m.id === id
+              ? { ...m, streaming: false, focus: m.content.trim() ? focus : undefined }
+              : m,
+          ),
         })),
 
       markError: (id) =>
@@ -223,6 +229,13 @@ export const useChatStore = create<ChatState>()(
               streaming: false,
               ...(message.streaming ? { error: true } : {}),
               plan,
+              focus:
+                message.role === 'assistant' &&
+                !message.streaming &&
+                !message.error &&
+                isChatFocusOffer(message.focus)
+                  ? message.focus
+                  : undefined,
             };
           });
           state.streamingId = null;

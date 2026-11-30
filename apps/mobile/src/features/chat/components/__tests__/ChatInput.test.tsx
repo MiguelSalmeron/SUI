@@ -53,7 +53,7 @@ describe('ChatInput', () => {
 
   it.each([
     ['', false, '#ddd', '#333'],
-    ['Idea', false, '#f60', '#111'],
+    ['Idea', false, '#00f', '#fff'],
     ['', true, '#00f', '#fff'],
   ] as const)(
     'botón %s, streaming %s conserva tokens de acción',
