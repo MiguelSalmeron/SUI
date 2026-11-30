@@ -1,5 +1,6 @@
-import { CHAT_PLAN_CAPABILITY } from '@sui/contracts';
-import { proposalInstructions } from './chat/proposal';
+import { CHAT_PLAN_CAPABILITY, parseChatCalendarContext } from '@sui/contracts';
+import { CHAT_CALENDAR_WRITES_ENABLED } from './connections/googleCalendar';
+import { calendarInstructions, proposalInstructions } from './chat/proposal';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { authenticateBearer } from './chat/auth';
@@ -22,6 +23,8 @@ export {
   googleCalendarDisconnect,
   googleCalendarStatus,
   googleCalendarSync,
+  googleCalendarChatRead,
+  googleCalendarChatWrite,
   googleMirrorDelete,
   googleMirrorUpsert,
 } from './connections/googleCalendar';
@@ -138,7 +141,19 @@ export const chatProxy = onRequest(
 
     logger.info('messages ok', { count: messages.length, model: AZURE_MODEL.value() });
 
+    const calendar = parseChatCalendarContext(request.body?.calendar);
+    if (request.body?.calendar && !calendar) {
+      response.status(400).json({ error: 'invalid_calendar_context' });
+      return;
+    }
+    const calendarWrite =
+      calendar &&
+      CHAT_CALENDAR_WRITES_ENABLED.value() === 'true' &&
+      (calendar.purpose === 'create' || calendar.purpose === 'move')
+        ? calendar
+        : null;
     const proposals =
+      !calendarWrite &&
       Array.isArray(request.body?.capabilities) &&
       request.body.capabilities.includes(CHAT_PLAN_CAPABILITY);
     const responses =
@@ -151,14 +166,21 @@ export const chatProxy = onRequest(
     });
     let upstream: Response;
     try {
+      const upstreamMessages = [...messages];
+      if (proposals)
+        upstreamMessages.unshift({
+          role: 'system',
+          content: proposalInstructions(request.body?.localDate),
+        });
+      if (calendar) {
+        upstreamMessages.unshift({
+          role: 'system',
+          content: calendarInstructions(calendar, !!calendarWrite),
+        });
+      }
       upstream = await openAzureStream(
-        proposals
-          ? [
-              { role: 'system', content: proposalInstructions(request.body?.localDate) },
-              ...messages,
-            ]
-          : messages,
-        proposals,
+        upstreamMessages,
+        proposals || !!calendarWrite,
         responses,
         disconnect.signal,
       );
@@ -196,7 +218,7 @@ export const chatProxy = onRequest(
     response.set('X-Accel-Buffering', 'no');
     response.flushHeaders();
 
-    await relayAzureSse(upstream, response, proposals, responses, disconnect.signal);
+    await relayAzureSse(upstream, response, proposals, responses, disconnect.signal, calendarWrite);
   },
 );
 

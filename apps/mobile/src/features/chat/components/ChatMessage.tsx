@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Animated, Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@/shared/ui/Ionicons';
@@ -7,8 +7,42 @@ import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { ChatMessage as ChatMessageType } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 import { StreamingText } from './StreamingText';
-import { Reveal } from '@/shared/ui/Reveal';
+import { MOTION } from '@/shared/ui/motion/motionTokens';
 import { ChatThinking } from './ChatThinking';
+
+const ChatEntry = ({ run, children }: { run: boolean; children: ReactNode }) => {
+  const [initial] = useState(run);
+  const progress = useRef(new Animated.Value(initial ? 0 : 1)).current;
+  useEffect(() => {
+    if (!run) {
+      progress.setValue(1);
+      return;
+    }
+    if (!initial) return;
+    const entry = Animated.timing(progress, {
+      toValue: 1,
+      duration: MOTION.durations.quick,
+      easing: MOTION.easings.decelerate,
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    });
+    entry.start();
+    return () => entry.stop();
+  }, [initial, progress, run]);
+  return (
+    <Animated.View
+      testID={initial ? 'chat-entry' : undefined}
+      style={{
+        opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.64, 1] }),
+        transform: [
+          { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+};
 
 interface Props {
   message: ChatMessageType;
@@ -25,6 +59,7 @@ interface Props {
   hideWaiting?: boolean;
   incomplete?: boolean;
   entering?: boolean;
+  animateEntry?: boolean;
 }
 
 export const ChatMessage = React.memo(function ChatMessage({
@@ -40,6 +75,7 @@ export const ChatMessage = React.memo(function ChatMessage({
   hideWaiting,
   incomplete,
   entering,
+  animateEntry = false,
 }: Props) {
   const theme = useAppTheme();
   const { colors } = theme;
@@ -78,7 +114,7 @@ export const ChatMessage = React.memo(function ChatMessage({
 
   if (isUser) {
     return (
-      <Reveal enabled={!!entering && inFocus}>
+      <ChatEntry run={!!entering && animateEntry && inFocus}>
         <View style={styles.userRow}>
           <View style={styles.userContent} testID="chat-user-surface">
             <Text selectable style={styles.userText}>
@@ -86,7 +122,7 @@ export const ChatMessage = React.memo(function ChatMessage({
             </Text>
           </View>
         </View>
-      </Reveal>
+      </ChatEntry>
     );
   }
 
@@ -110,13 +146,13 @@ export const ChatMessage = React.memo(function ChatMessage({
             <ChatThinking text={waitingText ?? t('chat.activity.waiting')} style={styles.botText} />
           )
         ) : (
-          <Reveal enabled={enteredDuringStream.current && inFocus}>
+          <ChatEntry run={enteredDuringStream.current && animateEntry && inFocus}>
             <StreamingText
               content={message.content}
               active={active && inFocus && !message.error}
               style={styles.botText}
             />
-          </Reveal>
+          </ChatEntry>
         )}
         {message.error && !message.streaming && (
           <Text style={styles.errorText}>

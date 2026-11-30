@@ -1,3 +1,4 @@
+import type { ChatCalendarContext } from '@sui/contracts';
 import * as logger from 'firebase-functions/logger';
 import { isUpstreamTimeout } from './azure';
 import { ProposalBuffer } from './proposal';
@@ -13,9 +14,10 @@ export async function relayAzureSse(
   proposals = false,
   responses = false,
   disconnected?: AbortSignal,
+  calendar: ChatCalendarContext | null = null,
 ): Promise<void> {
   const decoder = new TextDecoder();
-  const proposalBuffer = proposals ? new ProposalBuffer() : null;
+  const proposalBuffer = proposals || calendar ? new ProposalBuffer(calendar) : null;
   let buffer = '';
   let completed = false;
   let stopped = false;
@@ -105,7 +107,9 @@ export async function relayAzureSse(
       const result = proposalBuffer.finish();
       if (!completed || !stopped || result.invalid) send({ error: 'proposal_incomplete' });
       else if (result.proposal)
-        response.write(`event: proposal\ndata: ${JSON.stringify(result.proposal)}\n\n`);
+        response.write(
+          `event: ${calendar ? 'calendar_proposal' : 'proposal'}\ndata: ${JSON.stringify(result.proposal)}\n\n`,
+        );
     }
   } catch (error) {
     if (disconnected?.aborted) return;

@@ -13,6 +13,8 @@ import { FlatList, StyleSheet } from 'react-native';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import type { User } from 'firebase/auth';
+import { AuthContext } from '@/features/auth/public';
 import { ChatScreen, dayLabelForMessage } from '../ChatScreen';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
 import type { ChatFocusOffer, ChatMessage } from '../../types/chat';
@@ -367,9 +369,15 @@ describe('ChatScreen v2', () => {
     expect(readForChat).not.toHaveBeenCalled();
     await act(async () => input().onSend('¿Cuándo trabajo en mi meta?'));
     expect(readForChat).toHaveBeenCalledTimes(1);
-    const [payload, callbacks] = jest.mocked(streamChat).mock.calls[0];
-    expect(payload[0].content).toContain('08:00–09:00, 10:00–24:00');
-    expect(JSON.stringify(payload)).not.toMatch(/Título privado|Lugar privado|id-privado/);
+    const [payload, callbacks, , , context] = jest.mocked(streamChat).mock.calls[0];
+    const localIso = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString();
+    expect(context?.windows).toEqual([
+      { start: localIso(29, 8), end: localIso(29, 9) },
+      { start: localIso(29, 10), end: localIso(30, 0) },
+    ]);
+    expect(JSON.stringify({ payload, context })).not.toMatch(
+      /Título privado|Lugar privado|id-privado/,
+    );
     expect(input().calendar?.enabled).toBe(false);
     await act(async () => {
       callbacks.onReasoning?.('Revisé tu disponibilidad.', 0);
@@ -378,6 +386,55 @@ describe('ChatScreen v2', () => {
     expect(message().message.content).toBe('');
     await act(async () => callbacks.onIncomplete?.());
     expect(message().incomplete).toBe(true);
+    await screen.unmount();
+  });
+
+  it('consulta por intención y espera confirmación para crear un evento', async () => {
+    jest.setSystemTime(new Date(2026, 10, 29, 8));
+    const readForChat = jest.fn(async (): Promise<CalendarRead> => ({ kind: 'read', events: [] }));
+    const writeForChat = jest.fn(async () => 'saved' as const);
+    const user = { uid: 'fixture', isAnonymous: false } as User;
+    const screen = await render(
+      <AuthContext.Provider value={{ user, loading: false }}>
+        <PlanningCalendarContext.Provider
+          value={{
+            connected: true,
+            status: 'connected',
+            data: [],
+            lastSyncedAt: null,
+            sync: jest.fn(),
+            readForChat,
+            writeForChat,
+          }}
+        >
+          <ChatScreen navigation={{ goBack: jest.fn() }} />
+        </PlanningCalendarContext.Provider>
+      </AuthContext.Provider>,
+    );
+    await act(async () => input().onSend('Creá un evento mañana para escribir'));
+    expect(readForChat).toHaveBeenCalledTimes(1);
+    const [, handlers, , , context] = jest.mocked(streamChat).mock.calls[0];
+    expect(context).toMatchObject({
+      purpose: 'create',
+      start: new Date(2026, 10, 30).toISOString(),
+    });
+    await act(async () => {
+      handlers.onCalendarProposal?.({
+        title: 'Escribir',
+        start: new Date(2026, 10, 30, 9).toISOString(),
+        end: new Date(2026, 10, 30, 10).toISOString(),
+      });
+      handlers.onDone();
+    });
+    expect(writeForChat).not.toHaveBeenCalled();
+    const { activity, onConfirmChange } = progress();
+    expect(activity.change?.state).toBe('pending');
+    await act(async () => {
+      onConfirmChange(activity.change!);
+      onConfirmChange(activity.change!);
+    });
+    expect(writeForChat).toHaveBeenCalledTimes(1);
+    expect(progress().activity.change?.state).toBe('saved');
     await screen.unmount();
   });
 

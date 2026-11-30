@@ -27,8 +27,14 @@ import {
   getGoogleCalendarConnectionStatus,
   googleCalendarApiConfigured,
   syncGoogleCalendarConnection,
+  readChatCalendar,
+  writeChatCalendar,
 } from '../services/googleConnectionApi';
-import type { CalendarRead } from '@/shared/infrastructure/calendar/planningCalendar';
+import type {
+  CalendarQuery,
+  CalendarRead,
+  PlanningCalendarState,
+} from '@/shared/infrastructure/calendar/planningCalendar';
 import type { GoogleEvent } from '@/shared/types/models';
 import type { ConnectionProvider, ConnectionStatus } from '@/features/connections/public';
 import { recordTelemetry } from '@/shared/observability/telemetry';
@@ -87,7 +93,9 @@ const isAuthError = (error: unknown): boolean => {
  * declarado en el contrato.
  */
 export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]> & {
-  readForChat: () => Promise<CalendarRead>;
+  readForChat: NonNullable<PlanningCalendarState['readForChat']>;
+  writeForChat: typeof writeChatCalendar;
+  connectForChat: () => Promise<boolean>;
 } => {
   const { t } = useI18n();
   const [owner, setOwner] = useState(auth.currentUser?.uid ?? null);
@@ -137,7 +145,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
     extraParams: calendarPromptParams(),
   });
 
-  const readForChat = useCallback(async (): Promise<CalendarRead> => {
+  const syncRead = useCallback(async (): Promise<CalendarRead> => {
     const currentUser = auth.currentUser;
     if (!configured || !currentUser || currentUser.isAnonymous) return { kind: 'unavailable' };
     const version = epoch.current;
@@ -201,7 +209,22 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
     return promise;
   }, [configured, t]);
 
-  const sync = useCallback(async () => (await readForChat()).kind === 'read', [readForChat]);
+  const sync = useCallback(async () => (await syncRead()).kind === 'read', [syncRead]);
+  const readForChat = useCallback(
+    async (query: CalendarQuery, signal: AbortSignal): Promise<CalendarRead> => {
+      const user = auth.currentUser;
+      if (!configured || !user || user.isAnonymous) return { kind: 'unavailable' };
+      try {
+        const events = await readChatCalendar(query, signal);
+        return !signal.aborted && auth.currentUser?.uid === user.uid
+          ? { kind: 'read', events }
+          : { kind: 'unavailable' };
+      } catch (error) {
+        return { kind: isAuthError(error) ? 'reauth' : 'unavailable' };
+      }
+    },
+    [configured],
+  );
 
   useEffect(() => {
     syncRef.current = sync;
@@ -265,90 +288,96 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
     };
   }, [configured, t, owner]);
 
-  const connectAndSync = useCallback(async (): Promise<boolean> => {
-    if (inFlightRef.current) return false;
-    if (!configured) {
-      setError(t('connections.errorConfig'));
-      setStatus('error');
-      return false;
-    }
-    const currentUser = auth.currentUser;
-    if (!currentUser || currentUser.isAnonymous) {
-      setError(t('connections.errorDenied'));
-      setStatus('error');
-      return false;
-    }
-    if (!request) {
-      setError(t('connections.errorPreparing'));
-      setStatus('error');
-      return false;
-    }
-
-    inFlightRef.current = true;
-    const version = epoch.current;
-    const isCurrent = () => version === epoch.current && auth.currentUser?.uid === currentUser.uid;
-    setStatus('syncing');
-    setError(null);
-
-    try {
-      if (__DEV__) {
-        console.log('[Google Calendar] Starting auth flow with:', {
-          clientId: request.clientId,
-          redirectUri: request.redirectUri,
-          platform: Platform.OS,
-        });
-      }
-      const authResult = await promptAsync();
-      if (!isCurrent()) return false;
-      if (cancelled(authResult)) {
-        setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'idle');
+  const connectAndSync = useCallback(
+    async (syncAfter = true): Promise<boolean> => {
+      if (inFlightRef.current) return false;
+      if (!configured) {
+        setError(t('connections.errorConfig'));
+        setStatus('error');
         return false;
       }
-      if (authResult.type !== 'success') {
+      const currentUser = auth.currentUser;
+      if (!currentUser || currentUser.isAnonymous) {
         setError(t('connections.errorDenied'));
         setStatus('error');
         return false;
       }
-
-      const code = authResult.params.code?.trim() ?? '';
-      const codeVerifier = request.codeVerifier?.trim() ?? '';
-      if (!code || !codeVerifier) {
-        setError(t('connections.errorCode'));
+      if (!request) {
+        setError(t('connections.errorPreparing'));
         setStatus('error');
         return false;
       }
 
-      await connectGoogleCalendar({
-        code,
-        codeVerifier,
-        redirectUri: request.redirectUri,
-        clientId: request.clientId,
-      });
-      if (!isCurrent()) return false;
-      setConnected(true);
-      inFlightRef.current = false;
-      return await sync();
-    } catch (syncError) {
-      if (!isCurrent()) return false;
-      if (isAuthError(syncError)) {
-        setConnected(false);
-        setStatus('reauthRequired');
-        setError(t('connections.reauthRequired'));
-      } else {
-        setError(getCalendarError(syncError, t));
-        setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'error');
+      inFlightRef.current = true;
+      const version = epoch.current;
+      const isCurrent = () =>
+        version === epoch.current && auth.currentUser?.uid === currentUser.uid;
+      setStatus('syncing');
+      setError(null);
+
+      try {
+        if (__DEV__) {
+          console.log('[Google Calendar] Starting auth flow with:', {
+            clientId: request.clientId,
+            redirectUri: request.redirectUri,
+            platform: Platform.OS,
+          });
+        }
+        const authResult = await promptAsync();
+        if (!isCurrent()) return false;
+        if (cancelled(authResult)) {
+          setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'idle');
+          return false;
+        }
+        if (authResult.type !== 'success') {
+          setError(t('connections.errorDenied'));
+          setStatus('error');
+          return false;
+        }
+
+        const code = authResult.params.code?.trim() ?? '';
+        const codeVerifier = request.codeVerifier?.trim() ?? '';
+        if (!code || !codeVerifier) {
+          setError(t('connections.errorCode'));
+          setStatus('error');
+          return false;
+        }
+
+        await connectGoogleCalendar({
+          code,
+          codeVerifier,
+          redirectUri: request.redirectUri,
+          clientId: request.clientId,
+        });
+        if (!isCurrent()) return false;
+        setConnected(true);
+        inFlightRef.current = false;
+        if (syncAfter) return await sync();
+        setStatus('synced');
+        return true;
+      } catch (syncError) {
+        if (!isCurrent()) return false;
+        if (isAuthError(syncError)) {
+          setConnected(false);
+          setStatus('reauthRequired');
+          setError(t('connections.reauthRequired'));
+        } else {
+          setError(getCalendarError(syncError, t));
+          setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'error');
+        }
+        recordTelemetry('connection.completed', {
+          provider: 'google_calendar',
+          action: 'connect',
+          result: 'error',
+          reason: errorReason(syncError),
+        });
+        return false;
+      } finally {
+        inFlightRef.current = false;
       }
-      recordTelemetry('connection.completed', {
-        provider: 'google_calendar',
-        action: 'connect',
-        result: 'error',
-        reason: errorReason(syncError),
-      });
-      return false;
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, [configured, promptAsync, request, sync, t]);
+    },
+    [configured, promptAsync, request, sync, t],
+  );
 
   const disconnect = useCallback(async (): Promise<void> => {
     const version = ++epoch.current;
@@ -369,6 +398,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
 
   const clearError = useCallback(() => setError(null), []);
 
+  const connectForChat = useCallback(() => connectAndSync(false), [connectAndSync]);
   const platformHint = useMemo(() => {
     if (Platform?.OS === 'android' && configured && !androidClientId) {
       return t('connections.androidConfig');
@@ -411,6 +441,8 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
       connect: connectAndSync,
       sync,
       readForChat,
+      connectForChat,
+      writeForChat: writeChatCalendar,
       disconnect,
       clearError,
     }),
@@ -425,6 +457,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
       connectAndSync,
       sync,
       readForChat,
+      connectForChat,
       disconnect,
       clearError,
     ],

@@ -162,3 +162,33 @@ test('Responses conserva texto parcial y no publica propuestas tras un fin incom
     assert.match(result, /data: \[DONE\]\n\n$/);
   }
 });
+
+test('Calendar emite solo propuestas válidas para las referencias autorizadas', async () => {
+  const { ProposalBuffer } = require('../lib/chat/proposal');
+  const { CALENDAR_PLAN_START, CALENDAR_PLAN_END } = require('@sui/contracts');
+  const context = {
+    purpose: 'move',
+    start: '2026-11-28T00:00:00Z',
+    end: '2026-11-29T00:00:00Z',
+    timeZone: 'UTC',
+    windows: [{ ref: 1, start: '2026-11-28T08:00:00Z', end: '2026-11-28T09:00:00Z' }],
+    partial: false,
+  };
+  const valid = {
+    ref: 1,
+    title: 'Reunión',
+    start: '2026-11-28T09:00:00Z',
+    end: '2026-11-28T10:00:00Z',
+  };
+  for (const proposal of [valid, { ...valid, ref: 2 }]) {
+    const buffer = new ProposalBuffer(context);
+    const text = 'Preparé el cambio.';
+    const prefix = CALENDAR_PLAN_START.slice(0, 7);
+    assert.equal(buffer.push(text + prefix), text);
+    assert.equal(
+      buffer.push(CALENDAR_PLAN_START.slice(7) + JSON.stringify(proposal) + CALENDAR_PLAN_END),
+      '',
+    );
+    assert.deepEqual(buffer.finish().proposal, proposal.ref === 1 ? valid : null);
+  }
+});

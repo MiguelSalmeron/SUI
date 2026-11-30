@@ -7,7 +7,8 @@ const GOOGLE_BASE = 'https://www.googleapis.com/calendar/v3';
 
 export class GoogleApiError extends Error {
   constructor(
-    readonly code: 'reconnect_required' | 'rate_limited' | 'not_found' | 'calendar_error',
+    readonly code:
+      'reconnect_required' | 'rate_limited' | 'not_found' | 'conflict' | 'calendar_error',
     readonly status: number,
     message: string,
   ) {
@@ -30,13 +31,20 @@ const apiFetch = async (
       ...init.headers,
     },
   });
-  if (response.status === 401) throw new GoogleApiError('reconnect_required', 401, 'reconnect_required');
+  if (response.status === 401)
+    throw new GoogleApiError('reconnect_required', 401, 'reconnect_required');
+  if (response.status === 409 || response.status === 412)
+    throw new GoogleApiError('conflict', response.status, 'conflict');
   if (response.status === 404) throw new GoogleApiError('not_found', 404, 'not_found');
   if (response.status === 429) throw new GoogleApiError('rate_limited', 429, 'rate_limited');
   if (response.status === 403) {
     const body = (await response.json().catch(() => ({}))) as { error?: { reason?: string } };
     const reason = body.error?.reason ?? '';
-    if (reason.includes('rateLimit') || reason.includes('quota') || reason.includes('userRateLimit')) {
+    if (
+      reason.includes('rateLimit') ||
+      reason.includes('quota') ||
+      reason.includes('userRateLimit')
+    ) {
       throw new GoogleApiError('rate_limited', 403, 'rate_limited');
     }
     throw new GoogleApiError('calendar_error', 403, 'calendar_error');
@@ -48,7 +56,10 @@ const apiFetch = async (
 export const SUI_CALENDAR_SUMMARY = 'Sui';
 
 export const ensureSuiCalendar = async (accessToken: string): Promise<string> => {
-  const list = (await apiFetch(accessToken, '/users/me/calendarList?maxResults=50&showHidden=true')) as {
+  const list = (await apiFetch(
+    accessToken,
+    '/users/me/calendarList?maxResults=50&showHidden=true',
+  )) as {
     items?: { id?: string; summary?: string; deleted?: boolean }[];
   };
   const existing = (list.items ?? []).find(
@@ -80,16 +91,32 @@ export const createCalendarEvent = async (
   return { id: created.id };
 };
 
+export const readCalendarEvent = (
+  accessToken: string,
+  calendarId: string,
+  eventId: string,
+): Promise<unknown> =>
+  apiFetch(
+    accessToken,
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+  );
+
 export const patchCalendarEvent = async (
   accessToken: string,
   calendarId: string,
   eventId: string,
   body: unknown,
+  etag?: string,
 ): Promise<void> => {
-  await apiFetch(accessToken, `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(body),
-  });
+  await apiFetch(
+    accessToken,
+    `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'PATCH',
+      ...(etag ? { headers: { 'If-Match': etag } } : {}),
+      body: JSON.stringify(body),
+    },
+  );
 };
 
 export const deleteCalendarEvent = async (

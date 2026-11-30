@@ -1,3 +1,4 @@
+import type { CalendarRange } from '@sui/contracts';
 /**
  * Cliente de lectura de Google Calendar (Fase 2: sync de lectura confiable).
  * Aislado de Firebase para poder testearlo con fetch y reloj inyectados.
@@ -11,6 +12,11 @@ export const SYNC_WINDOW_DAYS_FUTURE = 31;
 
 export type GoogleApiEvent = {
   id?: string;
+  etag?: string;
+  organizer?: { self?: boolean };
+  attendees?: unknown[];
+  recurringEventId?: string;
+  recurrence?: unknown[];
   status?: string;
   transparency?: 'opaque' | 'transparent';
   summary?: string;
@@ -21,6 +27,7 @@ export type GoogleApiEvent = {
 
 export type NormalizedEvent = {
   id: string;
+  etag?: string;
   calendarId: 'primary';
   title: string;
   date: string;
@@ -42,7 +49,10 @@ export class CalendarFetchError extends Error {
   }
 }
 
-export const normalizeEvent = (event: GoogleApiEvent): NormalizedEvent | null => {
+export const normalizeEvent = (
+  event: GoogleApiEvent,
+  includeRef = false,
+): NormalizedEvent | null => {
   if (!event.id || event.status === 'cancelled' || !event.start) return null;
   const allDay = Boolean(event.start.date && !event.start.dateTime);
   // Google devuelve `end.date` exclusivo en eventos all-day; el cliente Sui
@@ -57,6 +67,7 @@ export const normalizeEvent = (event: GoogleApiEvent): NormalizedEvent | null =>
   const time = allDay ? undefined : startAt.slice(11, 16);
   return {
     id: event.id,
+    ...(includeRef && canMoveEvent(event) && event.etag ? { etag: event.etag } : {}),
     calendarId: 'primary',
     title: event.summary?.trim() || '',
     date,
@@ -84,9 +95,22 @@ const decrementDate = (dateKey: string): string => {
  * Ventana: [now - 45d, now + 31d) para que los eventos multi-día en curso
  * sigan apareciendo en la agenda de hoy.
  */
+export const canMoveEvent = (event: GoogleApiEvent): boolean =>
+  event.status !== 'cancelled' &&
+  event.organizer?.self === true &&
+  !!event.start?.dateTime &&
+  !event.attendees?.length &&
+  !event.recurringEventId &&
+  !event.recurrence?.length;
+
 export const fetchCalendarEvents = async (
   accessToken: string,
-  options: { now?: Date; fetchImpl?: typeof fetch } = {},
+  options: {
+    now?: Date;
+    fetchImpl?: typeof fetch;
+    range?: CalendarRange;
+    includeRef?: boolean;
+  } = {},
 ): Promise<NormalizedEvent[]> => {
   const doFetch = options.fetchImpl ?? fetch;
   const now = options.now ?? new Date();
@@ -103,8 +127,9 @@ export const fetchCalendarEvents = async (
       orderBy: 'startTime',
       showDeleted: 'false',
       maxResults: '250',
-      timeMin: timeMin.toISOString(),
-      timeMax: timeMax.toISOString(),
+      timeMin: options.range?.start ?? timeMin.toISOString(),
+      timeMax: options.range?.end ?? timeMax.toISOString(),
+      ...(options.range ? { timeZone: options.range.timeZone } : {}),
     });
     if (pageToken) params.set('pageToken', pageToken);
     const response = await doFetch(`${CALENDAR_API}?${params}`, {
@@ -121,7 +146,7 @@ export const fetchCalendarEvents = async (
     }
     const body = (await response.json()) as { items?: GoogleApiEvent[]; nextPageToken?: string };
     for (const item of body.items ?? []) {
-      const normalized = normalizeEvent(item);
+      const normalized = normalizeEvent(item, options.includeRef);
       if (normalized) events.push(normalized);
     }
     pageToken = body.nextPageToken ?? '';

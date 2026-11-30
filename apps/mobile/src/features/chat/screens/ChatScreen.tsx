@@ -25,6 +25,7 @@ import * as Haptics from 'expo-haptics';
 import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { ChatMessage } from '../components/ChatMessage';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
+import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { SuiMist } from '@/shared/ui/SuiMist';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { appendDictation } from '../model/dictation';
@@ -34,7 +35,16 @@ import { SuiDock, POSES } from '../components/SuiDock';
 import { activityForProfile, deriveChatPhase } from '../model/chatActivity';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { ChatTurnActivity, type TurnActivity } from '../components/ChatTurnActivity';
-import { availableToday } from '@/shared/infrastructure/calendar/availability';
+import { randomUUID } from 'expo-crypto';
+import type { CalendarWrite, ChatCalendarContext } from '@sui/contracts';
+import {
+  calendarContext,
+  calendarIntent,
+  calendarMention,
+  isCalendarDateReply,
+  hasCalendarDate,
+  type ChatReadEvent,
+} from '../model/chatCalendar';
 import { usePlanningCalendar } from '@/shared/infrastructure/calendar/planningCalendar';
 import { ChatInput } from '../components/ChatInput';
 import { EmergencyOverlay } from '../components/EmergencyOverlay';
@@ -110,6 +120,7 @@ interface Props {
 export const ChatScreen = ({ navigation, route }: Props) => {
   const theme = useAppTheme();
   const isFocused = useIsFocused();
+  const animateEntry = useReduceMotion() === false;
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -132,7 +143,8 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const { user } = useContext(AuthContext);
   const {
     readForChat,
-    connect: connectGoogleCalendar,
+    connectForChat: connectGoogleCalendar,
+    writeForChat,
     configured: calendarConfigured,
     connected: calendarConnected,
   } = usePlanningCalendar();
@@ -141,13 +153,17 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const [goalMode, setGoalMode] = useState(false);
   const [sentUserId, setSentUserId] = useState<string>();
   const [webKeyboardInset, setWebKeyboardInset] = useState(0);
-  const [connectingCalendar, setConnectingCalendar] = useState(false);
+  const calendarReadAbort = useRef<AbortController | null>(null);
+  const previousCalendar = useRef<Parameters<typeof calendarIntent>[2]>(undefined);
+  const pendingCalendarQuestion = useRef<{ kind: 'offer' | 'clarify'; text: string } | null>(null);
+  const writesInFlight = useRef(new Set<string>());
   const calendarConnectRef = useRef(false);
   const calendarAttempt = useRef<{
     id: string;
     focus?: ChatFocusOffer;
     goalMode: boolean;
     waiting: boolean;
+    intent: NonNullable<Parameters<typeof calendarIntent>[2]>;
   } | null>(null);
   const summaryMotionAt = useRef(-Infinity);
   const [scanSignal, setScanSignal] = useState(0);
@@ -266,6 +282,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       lastSentFocus.current = undefined;
       lastSentGoalMode.current = false;
       calendarAttempt.current = null;
+      calendarReadAbort.current?.abort();
+      previousCalendar.current = undefined;
+      pendingCalendarQuestion.current = null;
       setTurns({});
       setCalendarEnabled(false);
       setGoalMode(false);
@@ -327,6 +346,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     lastSentFocus.current = undefined;
     setCompletedAssistantId(null);
     calendarAttempt.current = null;
+    calendarReadAbort.current?.abort();
+    previousCalendar.current = undefined;
+    pendingCalendarQuestion.current = null;
     setTurns({});
     setCalendarEnabled(false);
     setGoalMode(false);
@@ -354,6 +376,8 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       .catch(() => undefined);
     return () => {
       active = false;
+      calendarReadAbort.current?.abort();
+      calendarAttempt.current = null;
       const ownedId = requestRef.current;
       requestRef.current = null;
       streamAbort.current?.abort();
@@ -481,7 +505,13 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     dictating: dictation.phase === 'listening',
   });
   const openStream = useCallback(
-    (payload: PromptMessage[], assistantId: string, focus: ChatFocusOffer | undefined) => {
+    (
+      payload: PromptMessage[],
+      assistantId: string,
+      focus: ChatFocusOffer | undefined,
+      calendar?: ChatCalendarContext,
+      calendarEvents: ChatReadEvent[] = [],
+    ) => {
       const abort = new AbortController();
       streamAbort.current = abort;
       const isCurrent = () =>
@@ -504,6 +534,40 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       streamChat(
         payload,
         {
+          onCalendarProposal: (proposal) => {
+            if (!isCurrent() || !calendar || !owner) return;
+            const target = proposal.ref ? calendarEvents[proposal.ref - 1] : undefined;
+            if (calendar.purpose === 'move' && (!target?.etag || target.allDay || !proposal.ref))
+              return;
+            if (calendar.purpose !== 'move' && (calendar.purpose !== 'create' || proposal.ref))
+              return;
+            const start = Date.parse(proposal.start);
+            if (
+              start < Date.now() ||
+              start < Date.parse(calendar.start) ||
+              Date.parse(proposal.end) > Date.parse(calendar.end)
+            )
+              return;
+            const write: CalendarWrite = {
+              ...proposal,
+              ...(target
+                ? {
+                    title: target.title || proposal.title,
+                    end: new Date(
+                      start + Date.parse(target.endAt) - Date.parse(target.startAt),
+                    ).toISOString(),
+                  }
+                : {}),
+              timeZone: calendar.timeZone,
+              operationId: randomUUID().replace(/-/g, ''),
+              ...(target?.etag ? { target: { id: target.id, etag: target.etag } } : {}),
+            };
+            if (Date.parse(write.end) > Date.parse(calendar.end)) return;
+            updateTurn(assistantId, (turn) => ({
+              ...turn,
+              change: { write, owner, from: target?.startAt, state: 'pending' },
+            }));
+          },
           onProposal: (proposal) => {
             if (isCurrent()) {
               const state = useChatStore.getState();
@@ -545,6 +609,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         },
         PRODUCT_CONFIG.chatPlanProposalsEnabled,
         abort.signal,
+        calendar,
       )
         .then((controller) => {
           if (!isCurrent()) {
@@ -583,16 +648,22 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   );
 
   const askSui = useCallback(
-    (assistantId: string, focus?: ChatFocusOffer, asGoal = false, availability?: string[]) => {
+    (
+      assistantId: string,
+      focus?: ChatFocusOffer,
+      asGoal = false,
+      calendar?: ChatCalendarContext,
+      events?: ChatReadEvent[],
+    ) => {
       const profileCard = buildProfileCard();
       const payload = buildPayload(
         profileCard,
         useChatStore.getState().messages,
         PRODUCT_CONFIG.chatPlanProposalsEnabled,
-        { asGoal, availability },
+        { asGoal },
       );
       setActivity({ assistantId, label: activityForProfile(profileCard) });
-      openStream(payload, assistantId, focus);
+      openStream(payload, assistantId, focus, calendar, events);
     },
     [buildProfileCard, openStream],
   );
@@ -601,9 +672,19 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     const attempt = calendarAttempt.current;
     if (!attempt || attempt.waiting) return;
     attempt.waiting = true;
-    const { id, focus, goalMode: asGoal } = attempt;
+    const { id, focus, goalMode: asGoal, intent } = attempt;
+    const abort = new AbortController();
+    calendarReadAbort.current?.abort();
+    calendarReadAbort.current = abort;
     updateTurn(id, (turn) => ({ ...turn, calendar: 'reading' }));
-    const result = await readForChat?.().catch(() => undefined);
+    const result = await readForChat?.(
+      {
+        ...intent.range,
+        includeTitles: intent.purpose === 'events' || intent.purpose === 'move',
+        includeRef: intent.purpose === 'move',
+      },
+      abort.signal,
+    ).catch(() => undefined);
     if (calendarAttempt.current !== attempt || requestRef.current !== id) return;
     attempt.waiting = false;
     if (result?.kind !== 'read') {
@@ -615,14 +696,20 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     }
     calendarAttempt.current = null;
     updateTurn(id, (turn) => ({ ...turn, calendar: 'organizing' }));
-    askSui(id, focus, asGoal, availableToday(result.events));
+    previousCalendar.current = intent;
+    askSui(id, focus, asGoal, calendarContext(intent, result.events), result.events);
   }, [readForChat, askSui, updateTurn]);
 
   const skipCalendar = useCallback(() => {
     const attempt = calendarAttempt.current;
     if (!attempt || requestRef.current !== attempt.id) return;
     calendarAttempt.current = null;
-    updateTurn(attempt.id, (turn) => ({ ...turn, calendar: 'skipped' }));
+    calendarReadAbort.current?.abort();
+    updateTurn(attempt.id, (turn) => ({
+      ...turn,
+      calendar: 'skipped',
+      calendarRequest: undefined,
+    }));
     askSui(attempt.id, attempt.focus, attempt.goalMode);
   }, [askSui, updateTurn]);
 
@@ -633,7 +720,6 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       return;
     }
     calendarConnectRef.current = true;
-    setConnectingCalendar(true);
     const attempt = calendarAttempt.current;
     if (attempt) updateTurn(attempt.id, (turn) => ({ ...turn, calendar: 'connecting' }));
     let connected = false;
@@ -641,24 +727,38 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       connected = await connectGoogleCalendar().catch(() => false);
     } finally {
       calendarConnectRef.current = false;
-      setConnectingCalendar(false);
       if (attempt && calendarAttempt.current === attempt) {
-        updateTurn(attempt.id, (turn) => ({ ...turn, calendar: connected ? 'ready' : 'reauth' }));
+        if (connected) void readCalendar();
+        else updateTurn(attempt.id, (turn) => ({ ...turn, calendar: 'reauth' }));
       }
     }
-  }, [connectGoogleCalendar, calendarConfigured, navigation, updateTurn, user]);
+  }, [connectGoogleCalendar, calendarConfigured, navigation, readCalendar, updateTurn, user]);
 
-  const toggleCalendar = useCallback(() => {
-    if (!calendarConnected) {
-      setCalendarEnabled(false);
-      void connectCalendar();
-      return;
-    }
-    setCalendarEnabled((enabled) => !enabled);
-  }, [calendarConnected, connectCalendar]);
+  const saveCalendarChange = useCallback(
+    async (id: string, change: NonNullable<TurnActivity['change']>) => {
+      const operationId = change.write.operationId;
+      if (
+        !writeForChat ||
+        change.owner !== owner ||
+        writesInFlight.current.has(operationId) ||
+        (change.state !== 'pending' && change.state !== 'failed')
+      )
+        return;
+      writesInFlight.current.add(operationId);
+      updateTurn(id, (turn) => ({ ...turn, change: { ...change, state: 'saving' } }));
+      const result = await writeForChat(change.write).catch(() => 'failed' as const);
+      writesInFlight.current.delete(operationId);
+      updateTurn(id, (turn) =>
+        turn.change?.write.operationId === operationId
+          ? { ...turn, change: { ...change, state: result } }
+          : turn,
+      );
+    },
+    [owner, updateTurn, writeForChat],
+  );
 
   const beginRequest = useCallback(
-    (focus?: ChatFocusOffer, asGoal = false, withCalendar = false) => {
+    (focus?: ChatFocusOffer, asGoal = false, intent: ReturnType<typeof calendarIntent> = null) => {
       setCompletedAssistantId(null);
       summaryMotionAt.current = -Infinity;
       setScanSignal(0);
@@ -666,14 +766,40 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       requestRef.current = assistantId;
       setFollowing(true);
       scrollToEnd();
-      if (withCalendar) {
-        calendarAttempt.current = { id: assistantId, focus, goalMode: asGoal, waiting: false };
-        void readCalendar();
+      if (intent === 'clarify' || intent === 'offer') {
+        appendChunk(assistantId, t(`chat.calendar.${intent}`));
+        requestRef.current = null;
+        finalizeAssistant(assistantId);
+      } else if (intent) {
+        calendarAttempt.current = {
+          id: assistantId,
+          focus,
+          goalMode: asGoal,
+          waiting: false,
+          intent,
+        };
+        updateTurn(assistantId, (turn) => ({
+          ...turn,
+          calendarRequest: intent,
+          calendar: calendarConnected ? 'reading' : 'disconnected',
+        }));
+        if (calendarConnected) void readCalendar();
       } else {
         askSui(assistantId, focus, asGoal);
       }
     },
-    [startAssistantMessage, scrollToEnd, setFollowing, readCalendar, askSui],
+    [
+      startAssistantMessage,
+      scrollToEnd,
+      setFollowing,
+      readCalendar,
+      askSui,
+      calendarConnected,
+      updateTurn,
+      appendChunk,
+      finalizeAssistant,
+      t,
+    ],
   );
 
   const handleSend = useCallback(
@@ -688,7 +814,33 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       }
 
       // Recién acá se vacía el campo: el envío fue aceptado.
-      setSentUserId(addUserMessage(text));
+      const clean = text.replace(calendarMention, '$1').trim();
+      const mentioned = calendarEnabled || clean !== text;
+      const follow = pendingCalendarQuestion.current;
+      const affirmative = /^(s[ií]|dale|yes|sure)[.!\s]*$/i.test(clean);
+      const dateReply = isCalendarDateReply(clean);
+      const accepted =
+        follow?.kind === 'offer' &&
+        (affirmative ||
+          dateReply ||
+          /\b(revis|chec|chek|consult)\w*.*\b(calendar|calendario|agenda)\b/i.test(clean));
+      const query =
+        accepted && !dateReply && !hasCalendarDate(clean)
+          ? affirmative
+            ? follow.text
+            : `${clean} ${follow.text}`
+          : follow?.kind === 'clarify' && dateReply
+            ? `${follow.text} ${clean}`
+            : clean;
+      const intent = calendarIntent(
+        query,
+        mentioned || accepted || (follow?.kind === 'clarify' && dateReply),
+        previousCalendar.current,
+      );
+      pendingCalendarQuestion.current =
+        typeof intent === 'string' ? { kind: intent, text: clean } : null;
+      if (intent === null) previousCalendar.current = undefined;
+      setSentUserId(addUserMessage(clean || t('chat.calendar.name')));
       const focus = text === draft.trim() ? draftFocus.current : undefined;
       lastSentFocus.current = focus;
       lastSentGoalMode.current = goalMode;
@@ -700,18 +852,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       setCalendarEnabled(false);
       setGoalMode(false);
       Keyboard.dismiss();
-      beginRequest(focus, goalMode, calendarEnabled && calendarConnected === true);
+      beginRequest(focus, goalMode, intent);
     },
-    [
-      busy,
-      crisisConfig,
-      addUserMessage,
-      beginRequest,
-      draft,
-      goalMode,
-      calendarEnabled,
-      calendarConnected,
-    ],
+    [busy, crisisConfig, addUserMessage, beginRequest, draft, goalMode, calendarEnabled, t],
   );
 
   const handleStop = useCallback(() => {
@@ -722,6 +865,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     controllerRef.current?.cancel();
     controllerRef.current = null;
     calendarAttempt.current = null;
+    calendarReadAbort.current?.abort();
     updateTurn(streamingId, (turn) =>
       turn.calendar && turn.calendar !== 'used' ? { ...turn, calendar: 'skipped' } : turn,
     );
@@ -753,9 +897,13 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         });
       }
 
-      beginRequest(lastSentFocus.current, lastSentGoalMode.current);
+      beginRequest(
+        lastSentFocus.current,
+        lastSentGoalMode.current,
+        targetId ? turns[targetId]?.calendarRequest : null,
+      );
     },
-    [busy, removeMessage, beginRequest],
+    [busy, removeMessage, beginRequest, turns],
   );
 
   const renderItem = useCallback(
@@ -776,16 +924,18 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           compact={width < 480}
           inFocus={isFocused && !overlayVisible}
           entering={item.id === sentUserId}
+          animateEntry={animateEntry}
           hideWaiting={item.id === streamingId && !!showCalendarActivity}
           incomplete={turns[item.id]?.incomplete}
           progress={
-            turns[item.id]?.summary || turns[item.id]?.calendar ? (
+            turns[item.id]?.summary || turns[item.id]?.calendar || turns[item.id]?.change ? (
               <ChatTurnActivity
                 activity={turns[item.id]}
                 animated={isFocused && !overlayVisible}
                 onRetryCalendar={readCalendar}
                 onSkipCalendar={skipCalendar}
                 onReconnect={connectCalendar}
+                onConfirmChange={(change) => void saveCalendarChange(item.id, change)}
               />
             ) : undefined
           }
@@ -796,6 +946,8 @@ export const ChatScreen = ({ navigation, route }: Props) => {
                 speakSignal={speakSignal}
                 scanSignal={scanSignal}
                 incoming={item.id === streamingId}
+                organizing={item.id === streamingId && liveCalendar === 'organizing'}
+                readingCalendar={item.id === streamingId && liveCalendar === 'reading'}
                 label={null}
                 showName={false}
                 animated={isFocused && !overlayVisible}
@@ -849,10 +1001,13 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       scanSignal,
       turns,
       sentUserId,
+      animateEntry,
       showCalendarActivity,
       readCalendar,
       skipCalendar,
       connectCalendar,
+      saveCalendarChange,
+      liveCalendar,
       streamingId,
       phase,
       waitingText,
@@ -1075,10 +1230,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           calendar={
             readForChat
               ? {
-                  enabled: calendarEnabled && calendarConnected === true,
-                  needsConnection: !calendarConnected,
-                  connecting: connectingCalendar,
-                  onPress: toggleCalendar,
+                  enabled: calendarEnabled,
+                  onPress: () => setCalendarEnabled(true),
+                  onRemove: () => setCalendarEnabled(false),
                 }
               : undefined
           }

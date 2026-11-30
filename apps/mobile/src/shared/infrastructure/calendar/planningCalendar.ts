@@ -1,7 +1,10 @@
+import type { CalendarRange, CalendarWrite } from '@sui/contracts';
 import { createContext, useContext } from 'react';
 import type { GoogleEvent } from '@/shared/types/models';
+export type CalendarQuery = CalendarRange & { includeTitles: boolean; includeRef: boolean };
 export type CalendarRead =
-  { kind: 'read'; events: GoogleEvent[] } | { kind: 'reauth' | 'unavailable' };
+  | { kind: 'read'; events: (GoogleEvent & { etag?: string })[] }
+  | { kind: 'reauth' | 'unavailable' };
 
 export interface PlanningCalendarState {
   data: GoogleEvent[];
@@ -15,7 +18,9 @@ export interface PlanningCalendarState {
     | 'error'
     | 'reauthRequired';
   sync: () => Promise<boolean>;
-  readForChat?: () => Promise<CalendarRead>;
+  readForChat?: (query: CalendarQuery, signal: AbortSignal) => Promise<CalendarRead>;
+  writeForChat?: (action: CalendarWrite) => Promise<'saved' | 'changed' | 'failed'>;
+  connectForChat?: () => Promise<boolean>;
   connect?: () => Promise<boolean>;
   connected?: boolean;
   configured?: boolean;

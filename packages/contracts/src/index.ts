@@ -15,6 +15,7 @@
 
 export * from './productivity';
 export * from './chat';
+export * from './chatCalendar';
 export * from './planning';
 export * from './sync';
 export * from './billing';

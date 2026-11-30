@@ -1,4 +1,11 @@
-import { CHAT_PLAN_CAPABILITY, parseChatPlan, type ChatPlanProposal } from '@sui/contracts';
+import {
+  CHAT_PLAN_CAPABILITY,
+  parseChatPlan,
+  type ChatPlanProposal,
+  parseCalendarProposal,
+  type ChatCalendarContext,
+  type ChatCalendarProposal,
+} from '@sui/contracts';
 import { localDateKey } from '@/shared/domain/productivity/pure';
 /**
  * Cliente de streaming (SSE) hacia la Cloud Function `chatProxy`.
@@ -31,6 +38,7 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))]);
 
 export interface StreamHandlers {
+  onCalendarProposal?: (proposal: ChatCalendarProposal) => void;
   onProposal?: (proposal: ChatPlanProposal) => void;
   onReasoning?: (delta: string, part: number) => void;
   onIncomplete?: () => void;
@@ -52,6 +60,7 @@ export const streamChat = async (
   handlers: StreamHandlers,
   proposals = false,
   signal?: AbortSignal,
+  calendar?: ChatCalendarContext,
 ): Promise<StreamController> => {
   if (!PROXY_URL) {
     handlers.onError('Falta configurar EXPO_PUBLIC_CHAT_PROXY_URL (URL del proxy de chat).');
@@ -80,7 +89,7 @@ export const streamChat = async (
 
   if (signal?.aborted) return { cancel: () => undefined };
   const timeout = proposals || handlers.onReasoning ? 95000 : 30000;
-  const es = new EventSource<'proposal' | 'reasoning_summary'>(PROXY_URL, {
+  const es = new EventSource<'proposal' | 'reasoning_summary' | 'calendar_proposal'>(PROXY_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -89,6 +98,7 @@ export const streamChat = async (
     },
     body: JSON.stringify({
       messages: payload,
+      ...(calendar ? { calendar } : {}),
       ...(proposals || handlers.onReasoning
         ? {
             capabilities: [
@@ -105,6 +115,7 @@ export const streamChat = async (
     timeout,
   });
 
+  let pendingCalendar: ChatCalendarProposal | null = null;
   let pendingProposal: ChatPlanProposal | null = null;
   let finished = false;
   const finish = (fn: () => void) => {
@@ -130,6 +141,7 @@ export const streamChat = async (
 
     if (data.trim() === '[DONE]') {
       finish(() => {
+        if (pendingCalendar) handlers.onCalendarProposal?.(pendingCalendar);
         if (pendingProposal) handlers.onProposal?.(pendingProposal);
         handlers.onDone();
       });
@@ -162,6 +174,15 @@ export const streamChat = async (
         handlers.onReasoning(delta, part);
     } catch {
       return;
+    }
+  });
+
+  es.addEventListener('calendar_proposal', (event) => {
+    if (finished || !calendar || !event.data) return;
+    try {
+      pendingCalendar = parseCalendarProposal(JSON.parse(event.data));
+    } catch {
+      pendingCalendar = null;
     }
   });
 

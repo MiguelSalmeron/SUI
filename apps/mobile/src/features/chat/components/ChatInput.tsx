@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { CHAT_CONTENT_WIDTH, MAX_INPUT_CHARS } from '../types/chat';
+import { calendarMenu } from '../model/chatCalendar';
 import { CalendarIcon } from './ChatTurnActivity';
 import { MOTION } from '@/shared/ui/motion/motionTokens';
 import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
@@ -21,6 +22,8 @@ export const COUNTER_VISIBLE_AT = 900;
 const webInput: TextStyle & { fieldSizing: string; resize: string } = {
   fieldSizing: 'content',
   resize: 'none',
+  outlineWidth: 0,
+  outlineStyle: 'none' as TextStyle['outlineStyle'],
 };
 
 interface Props {
@@ -34,9 +37,8 @@ interface Props {
   onExitGoal?: () => void;
   calendar?: {
     enabled: boolean;
-    needsConnection: boolean;
-    connecting: boolean;
     onPress: () => void;
+    onRemove?: () => void;
   };
   inputRef?: RefObject<TextInput | null>;
   voice?: {
@@ -76,6 +78,19 @@ export const ChatInput = ({
 
   const reduceMotion = useReduceMotion();
   const [focused, setFocused] = useState(false);
+  const [dismissedText, setDismissedText] = useState<string | null>(null);
+  const openCalendar =
+    !!calendar &&
+    !busy &&
+    !voice?.active &&
+    focused &&
+    dismissedText !== text &&
+    calendarMenu.test(text);
+  const selectCalendar = () => {
+    onChangeText(text.replace(calendarMenu, '').trimEnd());
+    calendar?.onPress();
+    inputRef?.current?.focus();
+  };
   const focus = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reduceMotion !== false) {
@@ -97,7 +112,8 @@ export const ChatInput = ({
   const isStopping = busy;
   // Fijate que en streaming el botón siempre está habilitado como detener,
   // aunque el campo esté vacío: detener no necesita texto.
-  const sendDisabled = !isStopping && (trimmedLength === 0 || !!voice?.active);
+  const sendDisabled =
+    !isStopping && ((trimmedLength === 0 && !calendar?.enabled) || !!voice?.active);
   const placeholder = t(goalMode ? 'chat.inputGoalPlaceholder' : 'chat.inputPlaceholder');
   const nearLimit = text.length >= 950;
 
@@ -108,7 +124,7 @@ export const ChatInput = ({
       return;
     }
     if (voice?.active) return;
-    const trimmed = text.trim();
+    const trimmed = text.trim() || (calendar?.enabled ? '@Calendar' : '');
     if (!trimmed) return;
     // El vaciado lo hace la pantalla después de pasar detectCrisis, así el
     // borrador sobrevive si se abre el overlay de crisis.
@@ -117,36 +133,24 @@ export const ChatInput = ({
 
   return (
     <View style={styles.wrapper}>
-      {calendar || goalMode ? (
+      {openCalendar ? (
+        <View style={styles.connectorMenu}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={t('chat.calendar.name')}
+            style={styles.tool}
+            {...(Platform.OS === 'web'
+              ? { onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() }
+              : {})}
+            onPress={selectCalendar}
+          >
+            <CalendarIcon />
+            <Text style={styles.toolLabel}>{t('chat.calendar.name')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+      {goalMode ? (
         <View style={styles.tools}>
-          {calendar ? (
-            <TouchableOpacity
-              style={[styles.tool, calendar.enabled && styles.toolActive]}
-              onPress={calendar.onPress}
-              disabled={busy || calendar.connecting}
-              accessibilityRole="button"
-              accessibilityState={{
-                selected: calendar.enabled,
-                disabled: busy || calendar.connecting,
-              }}
-            >
-              <CalendarIcon />
-              <Text style={styles.toolLabel}>
-                {t(
-                  calendar.connecting
-                    ? 'chat.calendar.connecting'
-                    : calendar.enabled
-                      ? 'chat.calendar.enabled'
-                      : calendar.needsConnection
-                        ? 'chat.calendar.connect'
-                        : 'chat.calendar.enable',
-                )}
-              </Text>
-              {calendar.enabled ? (
-                <Ionicons name="checkmark" size={16} color={colors.primary} />
-              ) : null}
-            </TouchableOpacity>
-          ) : null}
           {goalMode ? (
             <TouchableOpacity
               style={styles.tool}
@@ -174,6 +178,17 @@ export const ChatInput = ({
           },
         ]}
       >
+        {calendar?.enabled ? (
+          <TouchableOpacity
+            onPress={calendar.onRemove}
+            accessibilityRole="button"
+            accessibilityLabel={t('chat.calendar.remove')}
+            style={styles.mention}
+          >
+            <CalendarIcon />
+            <Ionicons name="close" size={14} color={colors.onSurfaceVariant} />
+          </TouchableOpacity>
+        ) : null}
         <TextInput
           ref={inputRef}
           style={[styles.input, Platform.OS === 'web' && webInput]}
@@ -190,7 +205,16 @@ export const ChatInput = ({
           blurOnSubmit
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          onSubmitEditing={submit}
+          onKeyPress={(event) => {
+            if (!openCalendar) return;
+            const key = event.nativeEvent.key;
+            if (key === 'Escape' || key === 'Enter' || key === 'ArrowUp' || key === 'ArrowDown') {
+              event.preventDefault();
+              if (key === 'Escape') setDismissedText(text);
+              if (key === 'Enter') selectCalendar();
+            }
+          }}
+          onSubmitEditing={openCalendar ? selectCalendar : submit}
         />
         {voice ? (
           <TouchableOpacity
@@ -267,6 +291,7 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
   StyleSheet.create({
     wrapper: {
       width: '100%',
+      zIndex: 3,
       maxWidth: CHAT_CONTENT_WIDTH,
       alignSelf: 'center',
       paddingHorizontal: SPACING.md,
@@ -282,7 +307,24 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
       borderRadius: 22,
       paddingHorizontal: SPACING.sm,
     },
-    toolActive: { backgroundColor: colors.primaryContainer },
+    connectorMenu: {
+      position: 'absolute',
+      bottom: '100%',
+      left: SPACING.md,
+      right: SPACING.md,
+      zIndex: 2,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.outlineVariant,
+      padding: SPACING.xs,
+    },
+    mention: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 44,
+      gap: SPACING.xs,
+    },
     toolLabel: { ...type.labelMd, color: colors.onSurface },
     capsule: {
       flexDirection: 'row',

@@ -3,6 +3,7 @@ import { SuiDock } from '../SuiDock';
 import { SuiAnimatedMark } from '@/shared/ui/SuiAnimatedMark';
 import type { PresenceState } from '../../hooks/useSuiPresence';
 
+jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: () => null }));
 jest.mock('@/shared/ui/SuiAnimatedMark', () => ({ SuiAnimatedMark: jest.fn(() => null) }));
 jest.mock('@/shared/theme/theme', () => ({
   SPACING: { xs: 4, sm: 8, md: 16 },

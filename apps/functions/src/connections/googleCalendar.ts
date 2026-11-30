@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { parseCalendarRange, parseCalendarWrite } from '@sui/contracts';
 import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { defineSecret, defineString } from 'firebase-functions/params';
@@ -12,14 +14,20 @@ import {
   ensureSuiCalendar,
   GoogleApiError,
   patchCalendarEvent,
+  readCalendarEvent,
 } from './googleApi';
-import { CalendarFetchError, fetchCalendarEvents } from './calendarFetch';
-import { resolveMirrorCalendarId } from './mirrorCalendar';
 import {
-  fingerprintMirrorBody,
-  toGoogleEventBody,
-  type MirrorSource,
-} from './mirrorMapper';
+  CalendarFetchError,
+  canMoveEvent,
+  fetchCalendarEvents,
+  type GoogleApiEvent,
+} from './calendarFetch';
+import { resolveMirrorCalendarId } from './mirrorCalendar';
+import { fingerprintMirrorBody, toGoogleEventBody, type MirrorSource } from './mirrorMapper';
+
+export const CHAT_CALENDAR_WRITES_ENABLED = defineString('CHAT_CALENDAR_WRITES_ENABLED', {
+  default: 'false',
+});
 
 const GOOGLE_OAUTH_CLIENT_IDS = defineString('GOOGLE_OAUTH_CLIENT_IDS', { default: '' });
 const GOOGLE_OAUTH_WEB_CLIENT_ID = defineString('GOOGLE_OAUTH_WEB_CLIENT_ID', { default: '' });
@@ -31,12 +39,18 @@ const CALENDAR_READ_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly';
 const CALENDAR_WRITE_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
 
 const scopeSet = (scope: string | undefined): Set<string> =>
-  new Set((scope ?? '').split(' ').map((s) => s.trim()).filter(Boolean));
+  new Set(
+    (scope ?? '')
+      .split(' ')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
 const hasReadScope = (scope: string | undefined): boolean => {
   const scopes = scopeSet(scope);
   return scopes.has(CALENDAR_READ_SCOPE) || scopes.has(CALENDAR_WRITE_SCOPE);
 };
-const hasWriteScope = (scope: string | undefined): boolean => scopeSet(scope).has(CALENDAR_WRITE_SCOPE);
+const hasWriteScope = (scope: string | undefined): boolean =>
+  scopeSet(scope).has(CALENDAR_WRITE_SCOPE);
 
 type ConnectionDocument = {
   accessToken: string;
@@ -73,7 +87,12 @@ const readSuiEntity = async (
   suiId: string,
 ): Promise<Record<string, unknown> | null> => {
   const collection = suiType === 'goal' ? 'goals' : 'habits';
-  const snapshot = await firestore.collection('users').doc(uid).collection(collection).doc(suiId).get();
+  const snapshot = await firestore
+    .collection('users')
+    .doc(uid)
+    .collection(collection)
+    .doc(suiId)
+    .get();
   if (!snapshot.exists) return null;
   const stored = snapshot.data() as { data?: unknown } | undefined;
   if (!stored || typeof stored.data !== 'object' || stored.data === null) return null;
@@ -98,7 +117,8 @@ const toMirrorSource = (
         : undefined,
       completed: entity.completed === true,
       gravity: entity.gravity === 'high' ? 'high' : 'low',
-      mirrorToGoogle: typeof entity.mirrorToGoogle === 'boolean' ? entity.mirrorToGoogle : undefined,
+      mirrorToGoogle:
+        typeof entity.mirrorToGoogle === 'boolean' ? entity.mirrorToGoogle : undefined,
     };
   }
   return {
@@ -330,6 +350,126 @@ export const googleCalendarSync = onRequest(functionOptions, async (request, res
   }
 });
 
+export const googleCalendarChatRead = onRequest(functionOptions, async (request, response) => {
+  const uid = await validateRequest(request, response, 'POST', 'googleCalendarChatRead');
+  if (!uid) return;
+  const input = parseBody(request.body);
+  const range = parseCalendarRange(input);
+  if (!range) {
+    response.status(400).json({ error: 'invalid_calendar_range' });
+    return;
+  }
+  try {
+    const connection = await getActiveConnection(uid);
+    const events = await fetchCalendarEvents(connection.accessToken, {
+      range,
+      includeRef: input.includeRef === true,
+    });
+    response.json({
+      events: events.map((event) => ({
+        ...event,
+        location: undefined,
+        title: input.includeTitles === true ? event.title : '',
+      })),
+    });
+  } catch (error) {
+    const status =
+      error instanceof CalendarFetchError && error.code === 'rate_limited'
+        ? 429
+        : (error instanceof CalendarFetchError && error.code === 'reconnect_required') ||
+            (error instanceof Error &&
+              ['reconnect_required', 'not_connected', 'invalid_grant'].includes(error.message))
+          ? 401
+          : 502;
+    response
+      .status(status)
+      .json({ error: status === 401 ? 'reconnect_required' : 'calendar_fetch_failed' });
+  }
+});
+
+type WritableEvent = GoogleApiEvent & { extendedProperties?: { private?: Record<string, string> } };
+
+export const googleCalendarChatWrite = onRequest(functionOptions, async (request, response) => {
+  const uid = await validateRequest(request, response, 'POST', 'googleCalendarChatWrite');
+  if (!uid) return;
+  if (CHAT_CALENDAR_WRITES_ENABLED.value() !== 'true') {
+    response.status(503).json({ error: 'calendar_write_disabled' });
+    return;
+  }
+  const action = parseCalendarWrite(parseBody(request.body));
+  if (!action || Date.parse(action.end) - Date.parse(action.start) > 86400000) {
+    response.status(400).json({ error: 'invalid_calendar_change' });
+    return;
+  }
+  try {
+    const connection = await getActiveConnection(uid);
+    if (!hasWriteScope(connection.scope)) throw new Error('write_forbidden');
+    const { accessToken } = connection;
+    const eventId = action.target?.id ?? `sui${action.operationId}`;
+    const stamp = createHash('sha256').update(JSON.stringify(action)).digest('hex');
+    const read = () => readCalendarEvent(accessToken, 'primary', eventId) as Promise<WritableEvent>;
+    const matches = (event: WritableEvent) =>
+      event.extendedProperties?.private?.suiChatOperation === stamp;
+    const body = {
+      start: { dateTime: action.start, timeZone: action.timeZone },
+      end: { dateTime: action.end, timeZone: action.timeZone },
+    };
+    if (action.target) {
+      const current = await read();
+      if (!matches(current)) {
+        const oldDuration =
+          Date.parse(current.end?.dateTime ?? '') - Date.parse(current.start?.dateTime ?? '');
+        if (
+          !canMoveEvent(current) ||
+          oldDuration !== Date.parse(action.end) - Date.parse(action.start) ||
+          current.etag !== action.target.etag
+        ) {
+          response.status(409).json({ error: 'calendar_event_changed' });
+          return;
+        }
+        try {
+          await patchCalendarEvent(
+            accessToken,
+            'primary',
+            eventId,
+            {
+              ...body,
+              extendedProperties: {
+                private: { ...current.extendedProperties?.private, suiChatOperation: stamp },
+              },
+            },
+            action.target.etag,
+          );
+        } catch (error) {
+          if (!(error instanceof GoogleApiError && error.status === 412 && matches(await read())))
+            throw error;
+        }
+      }
+    } else {
+      try {
+        await createCalendarEvent(accessToken, 'primary', {
+          ...body,
+          id: eventId,
+          summary: action.title,
+          extendedProperties: { private: { suiChatOperation: stamp } },
+        });
+      } catch (error) {
+        if (!(error instanceof GoogleApiError && error.status === 409 && matches(await read())))
+          throw error;
+      }
+    }
+    response.json({ eventId });
+  } catch (error) {
+    const status =
+      error instanceof GoogleApiError && (error.code === 'conflict' || error.code === 'not_found')
+        ? 409
+        : mirrorErrorStatus(error);
+    response
+      .status(status)
+      .json({ error: status === 409 ? 'calendar_event_changed' : 'calendar_write_failed' });
+  }
+});
+
 export const googleCalendarDisconnect = onRequest(functionOptions, async (request, response) => {
   const uid = await validateRequest(request, response, 'POST', 'googleCalendarDisconnect');
   if (!uid) return;
@@ -344,7 +484,8 @@ const mirrorErrorStatus = (error: unknown): number => {
     if (error.code === 'not_found') return 502;
   }
   const code = error instanceof Error ? error.message : '';
-  if (code === 'not_connected' || code === 'reconnect_required' || code === 'write_forbidden') return 401;
+  if (code === 'not_connected' || code === 'reconnect_required' || code === 'write_forbidden')
+    return 401;
   if (code === 'mirror_disabled' || code === 'invalid_mirror_request') return 400;
   return 502;
 };
@@ -366,7 +507,8 @@ export const googleMirrorUpsert = onRequest(functionOptions, async (request, res
       typeof body.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.startDate)
         ? body.startDate
         : new Date().toISOString().slice(0, 10);
-    const timeZone = typeof body.timeZone === 'string' && body.timeZone.length <= 64 ? body.timeZone : undefined;
+    const timeZone =
+      typeof body.timeZone === 'string' && body.timeZone.length <= 64 ? body.timeZone : undefined;
     if (!suiId || !suiType) throw new Error('invalid_mirror_request');
 
     const connection = await getActiveConnection(uid);
@@ -377,9 +519,11 @@ export const googleMirrorUpsert = onRequest(functionOptions, async (request, res
     if (!entity) {
       const existing = (await ref.get()).data() as MirrorDoc | undefined;
       if (existing) {
-        await deleteCalendarEvent(connection.accessToken, existing.googleCalendarId, existing.googleEventId).catch(
-          () => undefined,
-        );
+        await deleteCalendarEvent(
+          connection.accessToken,
+          existing.googleCalendarId,
+          existing.googleEventId,
+        ).catch(() => undefined);
         await ref.delete();
       }
       response.status(200).json({ deleted: true });
@@ -399,7 +543,11 @@ export const googleMirrorUpsert = onRequest(functionOptions, async (request, res
     );
     const fingerprint = fingerprintMirrorBody(eventBody);
     const previous = (await ref.get()).data() as MirrorDoc | undefined;
-    if (previous && previous.fingerprint === fingerprint && previous.googleCalendarId === calendarId) {
+    if (
+      previous &&
+      previous.fingerprint === fingerprint &&
+      previous.googleCalendarId === calendarId
+    ) {
       response.status(200).json({
         googleEventId: previous.googleEventId,
         calendarId,
@@ -455,9 +603,11 @@ export const googleMirrorDelete = onRequest(functionOptions, async (request, res
     const ref = mirrorRef(uid, suiId);
     const existing = (await ref.get()).data() as MirrorDoc | undefined;
     if (existing) {
-      await deleteCalendarEvent(connection.accessToken, existing.googleCalendarId, existing.googleEventId).catch(
-        () => undefined,
-      );
+      await deleteCalendarEvent(
+        connection.accessToken,
+        existing.googleCalendarId,
+        existing.googleEventId,
+      ).catch(() => undefined);
       await ref.delete();
     }
     response.status(200).json({ deleted: true });
