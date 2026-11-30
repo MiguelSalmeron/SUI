@@ -78,22 +78,22 @@ export const StarterSeedBanner = ({
 
 const createStyles = ({ colors, radius, type }: AppTheme) =>
   StyleSheet.create({
+    // Aviso al margen, no tarjeta: comparte el renglón con la libreta y no
+    // compite con la hoja del plan.
     banner: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: SPACING.sm,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: radius.lg,
-      borderWidth: 1,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: colors.outlineVariant,
-      padding: SPACING.sm,
+      paddingVertical: SPACING.sm,
       marginBottom: SPACING.sm,
     },
     iconCircle: {
-      width: 32,
-      height: 32,
+      width: 24,
+      height: 24,
       borderRadius: radius.full,
-      backgroundColor: colors.primaryContainer,
       alignItems: 'center',
       justifyContent: 'center',
     },

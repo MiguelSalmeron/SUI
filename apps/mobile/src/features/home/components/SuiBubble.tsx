@@ -118,7 +118,7 @@ export const SuiBubble = ({ context, mood: dailyMood = null, onOpen, onDismiss }
         accessibilityLabel={t('home.bubble.dismiss')}
         testID="sui-bubble-dismiss"
       >
-        <Ionicons name="close" size={20} color={theme.colors.onSurfaceVariant} />
+        <Ionicons name="close" size={20} color={theme.colors.onFlameContainer} />
       </Pressable>
     </View>
   );
@@ -126,11 +126,15 @@ export const SuiBubble = ({ context, mood: dailyMood = null, onOpen, onDismiss }
 
 const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) =>
   StyleSheet.create({
+    // La sugerencia de Sui se pega a la hoja como una nota cálida; el borde
+    // la separa del papel sin volver a una tarjeta blanca genérica.
     container: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surfaceContainerLow,
-      borderRadius: radius.lg,
+      backgroundColor: colors.flameContainer,
+      borderWidth: 1,
+      borderColor: colors.flameOutline,
+      borderRadius: radius.md,
       marginBottom: SPACING.md,
     },
     body: {
@@ -141,7 +145,7 @@ const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) 
       gap: 1,
       paddingVertical: SPACING.sm,
       paddingRight: SPACING.sm,
-      borderRadius: radius.lg,
+      borderRadius: radius.md,
     },
     avatarButton: {
       width: 44,
@@ -153,8 +157,8 @@ const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) 
     },
     avatar: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
     copy: { flex: 1, minWidth: 0, gap: 1 },
-    reaction: { ...type.labelSm, color: colors.primary },
-    text: { ...type.bodySm, color: colors.onSurface, flex: 1 },
+    reaction: { ...type.labelSm, color: colors.onFlameContainer, opacity: 0.78 },
+    text: { ...type.bodySm, color: colors.onFlameContainer, flex: 1 },
     close: {
       minWidth: 44,
       minHeight: 44,
@@ -162,5 +166,5 @@ const createStyles = ({ colors, radius, type }: ReturnType<typeof useAppTheme>) 
       justifyContent: 'center',
       borderRadius: radius.full,
     },
-    pressed: { backgroundColor: colors.surfaceContainerHigh },
+    pressed: { backgroundColor: colors.flameOutline },
   });

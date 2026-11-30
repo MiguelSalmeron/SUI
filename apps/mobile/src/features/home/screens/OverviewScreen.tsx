@@ -7,10 +7,9 @@ import {
   usePlanningStore,
 } from '@/features/planning/public';
 import { PRODUCT_CONFIG } from '@/shared/config/product';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
   AppState,
   FlatList,
   ScrollView,
@@ -19,6 +18,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import {
   useFocusEffect,
@@ -46,10 +46,8 @@ import type { GoogleEvent, TimelineItem } from '@/shared/types/models';
 import { localDateKey, useProductivityStore } from '@/shared/domain/productivity/public';
 import type { MainTabParamList, RootStackParamList } from '@/shared/navigation/types';
 import { SuiDoodle } from '@/shared/ui/SuiDoodle';
-import { SuiMist } from '@/shared/ui/SuiMist';
 import { PhotoBand } from '@/shared/ui/PhotoBand';
 import { Reveal } from '@/shared/ui/Reveal';
-import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useI18n } from '@/shared/i18n/i18n';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { FirstRunSpotlight } from '../components/FirstRunSpotlight';
@@ -153,24 +151,6 @@ export const OverviewScreen = () => {
   const progress = actionableItems.length
     ? Math.round((completedCount / actionableItems.length) * 100)
     : 0;
-  // La barra se llena al abrir en vez de aparecer ya cargada; con Reduce Motion
-  // salta directo al valor para no animar por gusto.
-  const reduceMotion = useReduceMotion();
-  const progressAnim = useRef(new Animated.Value(progress)).current;
-  useEffect(() => {
-    progressAnim.stopAnimation();
-    if (reduceMotion !== false) {
-      progressAnim.setValue(progress);
-      return;
-    }
-    const animation = Animated.timing(progressAnim, {
-      toValue: progress,
-      duration: 600,
-      useNativeDriver: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [progress, progressAnim, reduceMotion]);
   const dayPlan = useMemo(() => {
     // El check-in del día (energía + minutos) recorta el plan en ambos modos:
     // en adaptivo se recortan los bloques de hoy; en modo libre pasa a
@@ -356,10 +336,25 @@ export const OverviewScreen = () => {
         ListHeaderComponent={
           <>
             <View style={styles.intro}>
-              <Text style={styles.eyebrow}>{t('home.today')}</Text>
               <Text style={styles.title}>
                 {formattedToday.charAt(0).toLocaleUpperCase() + formattedToday.slice(1)}
               </Text>
+              {/* Trazo corto bajo la fecha: marca de mano, no adorno animado. */}
+              <Svg
+                width={124}
+                height={10}
+                viewBox="0 0 124 10"
+                style={styles.titleScribble}
+                accessible={false}
+              >
+                <Path
+                  d="M2 6C22 1 39 8 60 5s38-3 62 1"
+                  fill="none"
+                  stroke={colors.flame}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
+              </Svg>
               <Text style={styles.subtitle}>{t('home.subtitle')}</Text>
             </View>
             {!emptyState && !showFirstRun && bubble.context ? (
@@ -403,7 +398,7 @@ export const OverviewScreen = () => {
                       onPress={() => navigation.navigate('Habits', { create: true })}
                       accessibilityRole="button"
                     >
-                      <Ionicons name="repeat" size={18} color={colors.secondary} />
+                      <Ionicons name="repeat" size={18} color={colors.primary} />
                       <Text style={styles.firstRunSecondaryText}>{t('home.firstHabit')}</Text>
                     </TouchableOpacity>
                   ) : null}
@@ -446,33 +441,30 @@ export const OverviewScreen = () => {
                   />
                 ) : null}
                 <Reveal delay={40}>
-                  <View style={styles.planShell}>
-                    <SuiMist />
-                    {!adaptive ? (
-                      <TodayPlanCard
-                        steps={dayPlan}
-                        focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
-                        onFocus={focusStep}
-                        onOpen={openStep}
-                        onCreateGoal={() => navigation.navigate('Goals', { create: true })}
-                        onFreeFocus={() => {
-                          usePomodoroStore.getState().setFocusTarget(null);
-                          navigation.navigate('Pomodoro');
-                        }}
-                      />
-                    ) : null}
-                  </View>
+                  {!adaptive ? (
+                    <TodayPlanCard
+                      steps={dayPlan}
+                      focusMinutes={dayPlan[0]?.blockMinutes ?? focusMinutes}
+                      onFocus={focusStep}
+                      onOpen={openStep}
+                      onCreateGoal={() => navigation.navigate('Goals', { create: true })}
+                      onFreeFocus={() => {
+                        usePomodoroStore.getState().setFocusTarget(null);
+                        navigation.navigate('Pomodoro');
+                      }}
+                    />
+                  ) : null}
                 </Reveal>
                 <Reveal delay={120}>
                   <TouchableOpacity
-                    style={styles.progressCard}
+                    style={styles.progressBlock}
                     onPress={() => navigation.navigate('Progress')}
                     accessibilityRole="button"
                     accessibilityLabel={t('home.progressAccessibility', { progress })}
                     accessibilityHint={t('home.progressHint')}
                   >
                     <View style={styles.progressHeader}>
-                      <View>
+                      <View style={styles.progressCopy}>
                         <Text style={styles.progressLabel}>{t('home.dailyProgress')}</Text>
                         <Text style={styles.progressCount}>
                           {actionableItems.length
@@ -485,18 +477,25 @@ export const OverviewScreen = () => {
                       </View>
                       <Text style={styles.progressPercent}>{progress}%</Text>
                     </View>
-                    <View style={styles.progressTrack}>
-                      <Animated.View
-                        style={[
-                          styles.progressFill,
-                          {
-                            width: progressAnim.interpolate({
-                              inputRange: [0, 100],
-                              outputRange: ['0%', '100%'],
-                            }),
-                          },
-                        ]}
-                      />
+                    {/* Marcas de la libreta en vez de una barra: cada casilla es
+                        una actividad real y se completa de una en una. */}
+                    <View style={styles.marksRow}>
+                      {actionableItems.slice(0, 12).map((item) => (
+                        <View
+                          key={item.id}
+                          style={[
+                            styles.mark,
+                            item.completed ? styles.markDone : styles.markPending,
+                          ]}
+                        >
+                          {item.completed ? (
+                            <Ionicons name="checkmark" size={13} color={colors.onSuccess} />
+                          ) : null}
+                        </View>
+                      ))}
+                      {actionableItems.length > 12 ? (
+                        <Text style={styles.markOverflow}>{`+${actionableItems.length - 12}`}</Text>
+                      ) : null}
                     </View>
                     <View style={styles.statsRow}>
                       <View style={[styles.statItem, styles.streakChip]}>
@@ -550,16 +549,9 @@ export const OverviewScreen = () => {
           const accent = item.origin === 'habit' ? colors.flame : colors.primary;
           return (
             <View style={styles.timelineRow}>
-              <View
-                style={[
-                  styles.itemIcon,
-                  {
-                    backgroundColor:
-                      item.origin === 'habit' ? colors.flameContainer : colors.primaryContainer,
-                  },
-                ]}
-              >
-                <Ionicons name={presentation.icon} size={17} color={accent} />
+              <Text style={styles.itemTime}>{item.time ?? t('home.allDay')}</Text>
+              <View style={styles.itemRail}>
+                <Ionicons name={presentation.icon} size={16} color={accent} />
               </View>
               <TouchableOpacity
                 style={styles.itemCopy}
@@ -567,10 +559,7 @@ export const OverviewScreen = () => {
                 disabled={isGoogle}
                 accessibilityRole={isGoogle ? undefined : 'button'}
               >
-                <View style={styles.itemMetaRow}>
-                  <Text style={styles.itemTime}>{item.time ?? t('home.allDay')}</Text>
-                  <Text style={styles.itemOrigin}>{t(presentation.labelKey)}</Text>
-                </View>
+                <Text style={styles.itemOrigin}>{t(presentation.labelKey)}</Text>
                 <Text
                   style={[styles.itemTitle, item.completed && !isGoogle && styles.itemDone]}
                   numberOfLines={2}
@@ -585,15 +574,17 @@ export const OverviewScreen = () => {
               </TouchableOpacity>
               {!isGoogle ? (
                 <TouchableOpacity
-                  style={[styles.checkButton, item.completed && styles.checkButtonDone]}
+                  style={styles.checkButton}
                   onPress={() => handleToggleItem(item)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: item.completed }}
                   accessibilityLabel={item.title || t('calendar.untitledEvent')}
                 >
-                  {item.completed ? (
-                    <Ionicons name="checkmark" size={16} color={colors.onSuccess} />
-                  ) : null}
+                  <View style={[styles.checkCircle, item.completed && styles.checkCircleDone]}>
+                    {item.completed ? (
+                      <Ionicons name="checkmark" size={14} color={colors.onSuccess} />
+                    ) : null}
+                  </View>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -613,7 +604,7 @@ export const OverviewScreen = () => {
 };
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
-  const { colors, radius, type, elevation, scheme } = theme;
+  const { colors, radius, type, scheme } = theme;
   return StyleSheet.create({
     screenContainer: {
       flex: 1,
@@ -628,28 +619,24 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       paddingBottom: SCREEN_CONTENT_BOTTOM_PADDING,
     },
     intro: { marginBottom: SPACING.lg },
-    eyebrow: { ...type.labelSm, color: colors.primary, letterSpacing: 1.4 },
-    title: {
-      ...type.headlineSm,
-      color: colors.onSurface,
-      marginTop: 2,
-    },
-    subtitle: { ...type.bodyMd, color: colors.onSurfaceVariant, marginTop: 2 },
+    // La fecha es el título de la página, no una etiqueta «HOY» encima.
+    title: { ...type.brandDisplayMd, color: colors.onSurface },
+    titleScribble: { marginTop: 2, marginLeft: 2 },
+    subtitle: { ...type.bodyMd, color: colors.onSurfaceVariant, marginTop: 4 },
     firstRunCard: {
-      ...elevation.soft,
-      backgroundColor: colors.surfaceContainer,
-      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
-      borderColor: colors.outlineVariant,
-      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: scheme === 'dark' ? colors.outlineVariant : colors.flameOutline,
+      borderRadius: radius.md,
       padding: SPACING.lg,
       gap: SPACING.xs,
       marginBottom: SPACING.md,
     },
-    firstRunTitle: { ...type.titleLg, color: colors.onSurface },
+    firstRunTitle: { ...type.brandDisplaySm, color: colors.onSurface },
     firstRunActions: { gap: SPACING.sm, marginTop: SPACING.sm },
     firstRunPrimary: {
       minHeight: 48,
-      borderRadius: radius.full,
+      borderRadius: radius.md,
       backgroundColor: colors.primary,
       flexDirection: 'row',
       alignItems: 'center',
@@ -659,27 +646,23 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     firstRunPrimaryText: { ...type.labelLg, color: colors.onPrimary },
     firstRunSecondary: {
       minHeight: 48,
-      borderRadius: radius.full,
-      backgroundColor: colors.secondaryContainer,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.outline,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: SPACING.sm,
     },
-    firstRunSecondaryText: { ...type.labelLg, color: colors.onSecondaryContainer },
-    planShell: {
-      position: 'relative',
-      marginHorizontal: -SPACING.md,
-      paddingHorizontal: SPACING.md,
-    },
-    progressCard: {
-      backgroundColor: colors.surface,
-      borderRadius: radius.xl,
-      ...elevation.soft,
-      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
+    firstRunSecondaryText: { ...type.labelLg, color: colors.onSurface },
+    // Progreso como anotación al margen: sin tarjeta ni sombra, la hoja del
+    // plan sigue siendo lo único que flota.
+    progressBlock: {
+      paddingVertical: SPACING.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: colors.outlineVariant,
-      padding: 20,
-      marginBottom: SPACING.xl,
+      marginBottom: SPACING.lg,
     },
     progressHeader: {
       flexDirection: 'row',
@@ -687,35 +670,42 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       alignItems: 'center',
       marginBottom: SPACING.sm,
     },
-    progressLabel: { ...type.titleSm, color: colors.onSurface },
+    progressCopy: { flex: 1, minWidth: 0 },
+    progressLabel: { ...type.brandTitle, color: colors.onSurface },
     progressCount: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: 1 },
     progressPercent: { ...type.brandDisplaySm, color: colors.primary },
-    progressTrack: {
-      height: 10,
-      borderRadius: radius.full,
-      backgroundColor: colors.surfaceContainerHighest,
-      overflow: 'hidden',
+    marksRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: SPACING.sm,
     },
-    progressFill: {
-      height: '100%',
-      borderRadius: radius.full,
-      backgroundColor: colors.secondary,
+    mark: {
+      width: 22,
+      height: 22,
+      borderRadius: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
+    markPending: { borderWidth: 1.5, borderColor: colors.outline },
+    markDone: { backgroundColor: colors.secondary },
+    markOverflow: { ...type.labelSm, color: colors.onSurfaceVariant, marginLeft: 2 },
     statsRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
       gap: SPACING.sm,
-      marginTop: SPACING.md,
+      marginTop: SPACING.xs,
     },
     statItem: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       alignItems: 'center',
       gap: 5,
-      borderRadius: radius.full,
+      borderRadius: radius.xs,
       paddingHorizontal: SPACING.sm,
-      paddingVertical: 6,
+      paddingVertical: 5,
       maxWidth: '100%',
     },
     streakChip: { backgroundColor: colors.flameContainer },
@@ -729,10 +719,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
       alignItems: 'center',
       justifyContent: 'flex-end',
       gap: 2,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.outlineVariant,
-      marginTop: SPACING.md,
-      paddingTop: SPACING.sm,
+      marginTop: SPACING.sm,
     },
     progressLinkText: { ...type.labelMd, color: colors.primary },
     sectionHeader: {
@@ -746,54 +733,54 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     timelineList: { gap: SPACING.sm },
     emptyDayBox: {
       minHeight: 104,
-      backgroundColor: colors.surfaceContainerLow,
-      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: colors.outlineVariant,
+      borderRadius: radius.md,
       padding: SPACING.lg,
       alignItems: 'center',
       justifyContent: 'center',
       gap: SPACING.sm,
     },
     emptyDayText: { ...type.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
+    // La agenda pierde la tarjeta por fila: hora al margen, ícono sobre el
+    // renglón y una línea que separa, como una lista escrita a mano.
     timelineRow: {
-      ...elevation.soft,
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: colors.surface,
-      borderRadius: radius.lg,
-      padding: SPACING.md,
-      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
-      borderColor: colors.outlineVariant,
       gap: SPACING.sm,
-      marginBottom: SPACING.sm,
+      paddingVertical: SPACING.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.outlineVariant,
     },
-    itemIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: 'center',
-      justifyContent: 'center',
+    itemTime: {
+      ...type.labelSm,
+      color: colors.onSurfaceVariant,
+      width: 44,
+      textAlign: 'right',
+      fontVariant: ['tabular-nums'],
     },
+    itemRail: { width: 18, alignItems: 'center' },
     itemCopy: { flex: 1, minWidth: 0 },
-    itemMetaRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: SPACING.sm,
-      marginBottom: 2,
-    },
-    itemTime: { ...type.labelSm, color: colors.primary },
-    itemOrigin: { ...type.bodySm, color: colors.onSurfaceVariant },
+    itemOrigin: { ...type.labelSm, color: colors.onSurfaceVariant, marginBottom: 1 },
     itemTitle: { ...type.titleSm, color: colors.onSurface },
     itemDone: { color: colors.onSurfaceVariant, textDecorationLine: 'line-through' },
     itemLink: { ...type.bodySm, color: colors.onSurfaceVariant, marginTop: 2 },
     checkButton: {
       width: 44,
       height: 44,
-      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkCircle: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
       borderWidth: 1.5,
       borderColor: colors.outline,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    checkButtonDone: { backgroundColor: colors.success, borderColor: colors.success },
+    checkCircleDone: { backgroundColor: colors.success, borderColor: colors.success },
   });
 };

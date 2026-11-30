@@ -56,7 +56,7 @@ export const PomodoroCard = ({ onPress }: Props) => {
       accessibilityLabel={t('pomodoro.openCard')}
     >
       <View style={styles.iconWrap}>
-        <Ionicons name="timer-outline" size={22} color={colors.onFlameContainer} />
+        <Ionicons name="timer-outline" size={22} color={colors.onFlame} />
       </View>
       <View style={styles.copy}>
         <View style={styles.titleRow}>
@@ -86,14 +86,15 @@ export const PomodoroCard = ({ onPress }: Props) => {
 };
 
 const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
-  const { colors, radius, type, elevation, scheme } = theme;
+  const { colors, radius, type, scheme } = theme;
   return StyleSheet.create({
+    // Ficha de la libreta: plana, con borde cálido y sin sombra. La acción de
+    // foco sigue mandando en el plan, así que acá no compite con elevación.
     card: {
       backgroundColor: colors.surface,
-      borderRadius: radius.full,
-      ...elevation.soft,
-      borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 0,
-      borderColor: colors.outlineVariant,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: scheme === 'dark' ? colors.outlineVariant : colors.flameOutline,
       height: 64,
       flexDirection: 'row',
       alignItems: 'center',
@@ -104,10 +105,10 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     copy: { flex: 1, minWidth: 0 },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
     iconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: colors.flameContainer,
+      width: 42,
+      height: 42,
+      borderRadius: radius.md,
+      backgroundColor: colors.flame,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -115,7 +116,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>) => {
     sessionsChip: {
       flexShrink: 1,
       backgroundColor: colors.secondaryContainer,
-      borderRadius: radius.full,
+      borderRadius: radius.xs,
       paddingHorizontal: SPACING.sm,
       minHeight: 20,
       justifyContent: 'center',

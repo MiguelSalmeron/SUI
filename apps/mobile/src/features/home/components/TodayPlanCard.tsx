@@ -1,7 +1,6 @@
-import { useEffect, useId, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useI18n } from '@/shared/i18n/i18n';
 import type { TranslationKey } from '@/shared/i18n/translations';
 import { SPACING, type AppTheme, useAppTheme } from '@/shared/theme/theme';
@@ -30,6 +29,9 @@ const DEADLINE_REASONS = new Set<TranslationKey>([
   'home.plan.reason.dueSoon',
 ]);
 
+const RULED_LINE_GAP = 30;
+const RULED_LINE_COUNT = 18;
+
 const originOf = (
   step: PlanStep,
 ): { labelKey: TranslationKey; icon: 'flag-outline' | 'repeat' | 'git-commit-outline' } => {
@@ -39,6 +41,26 @@ const originOf = (
   }
   return { labelKey: 'home.goal', icon: 'flag-outline' };
 };
+
+type Styles = ReturnType<typeof createStyles>;
+
+/**
+ * La hoja de la libreta: renglones, margen y cinta van detrás del contenido y
+ * no reciben toques. Se dibujan con Views en vez de una textura para que el
+ * papel acompañe en claro y oscuro sin cargar un asset nuevo.
+ */
+const PaperBackdrop = ({ styles }: { styles: Styles }) => (
+  <>
+    <View pointerEvents="none" style={styles.paperWash} />
+    <View pointerEvents="none" style={styles.paperRules}>
+      {Array.from({ length: RULED_LINE_COUNT }, (_, index) => (
+        <View key={index} style={[styles.paperRule, { top: 22 + index * RULED_LINE_GAP }]} />
+      ))}
+    </View>
+    <View pointerEvents="none" style={styles.paperMargin} />
+    <View pointerEvents="none" style={styles.tape} />
+  </>
+);
 
 export const TodayPlanCard = ({
   steps,
@@ -61,34 +83,22 @@ export const TodayPlanCard = ({
       useNativeDriver: true,
     }).start();
   };
-  const glowId = useId().replace(/:/g, '');
-  // Glow difuso recortado por el wrapper: el degradado cae a opacidad 0
-  // antes de tocar cualquier borde para que no quede ningún corte recto.
-  const glow = (
-    <View pointerEvents="none" style={styles.glowWrapper}>
-      <Svg width="100%" height="100%">
-        <Defs>
-          <RadialGradient id={`${glowId}-flame`} cx="100%" cy="0%" rx="60%" ry="50%">
-            <Stop offset="0" stopColor={colors.flame} stopOpacity={0.22} />
-            <Stop offset="0.55" stopColor={colors.flame} stopOpacity={0.08} />
-            <Stop offset="1" stopColor={colors.flame} stopOpacity={0} />
-          </RadialGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${glowId}-flame)`} />
-      </Svg>
+
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.headerLabel}>
+        <Ionicons name="pencil" size={12} color={colors.flame} />
+        <Text style={styles.eyebrow}>{t('home.plan.title')}</Text>
+      </View>
+      <Text style={styles.subtitle}>{t('home.plan.subtitle')}</Text>
     </View>
   );
 
   if (steps.length === 0) {
     return (
       <View style={styles.card} testID="today-plan-empty">
-        {glow}
-        <View style={styles.header}>
-          <View style={styles.headerLabel}>
-            <View style={styles.pulseDot} />
-            <Text style={styles.eyebrow}>{t('home.plan.title')}</Text>
-          </View>
-        </View>
+        <PaperBackdrop styles={styles} />
+        {header}
         <Text style={styles.emptyTitle}>{t('home.plan.emptyTitle')}</Text>
         <Text style={styles.emptyBody}>{t('home.plan.emptyBody')}</Text>
         <View style={styles.emptyActions}>
@@ -98,6 +108,7 @@ export const TodayPlanCard = ({
             accessibilityRole="button"
             accessibilityLabel={t('home.plan.emptyGoal')}
           >
+            <View pointerEvents="none" style={styles.stampInset} />
             <Ionicons name="flag-outline" size={17} color={colors.onFlame} />
             <Text style={styles.focusButtonText}>{t('home.plan.emptyGoal')}</Text>
           </TouchableOpacity>
@@ -107,7 +118,7 @@ export const TodayPlanCard = ({
             accessibilityRole="button"
             accessibilityLabel={t('home.plan.emptyFocus')}
           >
-            <Ionicons name="timer-outline" size={17} color={colors.onHeroSurface} />
+            <Ionicons name="timer-outline" size={17} color={colors.onSurface} />
             <Text style={styles.secondaryButtonText}>{t('home.plan.emptyFocus')}</Text>
           </TouchableOpacity>
         </View>
@@ -123,7 +134,7 @@ export const TodayPlanCard = ({
     return (
       <View style={styles.metaRow}>
         <View style={styles.origin}>
-          <Ionicons name={origin.icon} size={14} color={colors.onHeroSurfaceVariant} />
+          <Ionicons name={origin.icon} size={14} color={colors.onSurfaceVariant} />
           <Text style={styles.originText} numberOfLines={1}>
             {step.parentTitle
               ? t(origin.labelKey, { title: step.parentTitle })
@@ -143,45 +154,53 @@ export const TodayPlanCard = ({
 
   return (
     <View style={styles.card} testID="today-plan">
-      {glow}
-      <View style={styles.header}>
-        <View style={styles.headerLabel}>
-          <View style={styles.pulseDot} />
-          <Text style={styles.eyebrow}>{t('home.plan.title')}</Text>
-        </View>
-        <Text style={styles.subtitle}>{t('home.plan.subtitle')}</Text>
-      </View>
+      <PaperBackdrop styles={styles} />
+      {header}
 
-      <View testID="today-plan-step" style={styles.firstStep}>
-        <TouchableOpacity onPress={() => onOpen(first)} accessibilityRole="button">
-          <Text style={styles.firstTitle} numberOfLines={2}>
-            {first.title}
-          </Text>
-        </TouchableOpacity>
-        {renderMeta(first)}
-        <View style={styles.focusRow}>
-          <AnimatedPressable
-            style={[styles.focusButton, { transform: [{ scale: focusScale }] }]}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-              onFocus(first);
-            }}
-            onPressIn={() => animateFocus(0.97)}
-            onPressOut={() => animateFocus(1)}
+      <View testID="today-plan-step" style={styles.step}>
+        <View style={styles.stepNumber}>
+          <Text style={styles.stepNumberText}>1</Text>
+        </View>
+        <View style={styles.stepBody}>
+          <TouchableOpacity
+            onPress={() => onOpen(first)}
             accessibilityRole="button"
-            accessibilityLabel={t('home.plan.focusA11y', {
-              title: first.title,
-              minutes: focusMinutes,
-            })}
-            testID="today-plan-focus"
+            activeOpacity={0.75}
           >
-            <View style={styles.playCircle}>
-              <Ionicons name="play" size={16} color={colors.flame} />
+            {/* El marcador va detrás del texto, no como fondo de toda la fila:
+                así el renglón sigue leyéndose como una libreta. */}
+            <View style={styles.highlight}>
+              <Text style={styles.firstTitle} numberOfLines={2}>
+                {first.title}
+              </Text>
             </View>
-            <Text style={styles.focusButtonText}>
-              {`${t('home.plan.focus')} · ${t('home.plan.minutes', { minutes: focusMinutes })}`}
-            </Text>
-          </AnimatedPressable>
+          </TouchableOpacity>
+          {renderMeta(first)}
+          <View style={styles.focusRow}>
+            <AnimatedPressable
+              style={[styles.focusButton, { transform: [{ scale: focusScale }] }]}
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                onFocus(first);
+              }}
+              onPressIn={() => animateFocus(0.97)}
+              onPressOut={() => animateFocus(1)}
+              accessibilityRole="button"
+              accessibilityLabel={t('home.plan.focusA11y', {
+                title: first.title,
+                minutes: focusMinutes,
+              })}
+              testID="today-plan-focus"
+            >
+              <View pointerEvents="none" style={styles.stampInset} />
+              <View style={styles.playCircle}>
+                <Ionicons name="play" size={15} color={colors.flame} />
+              </View>
+              <Text style={styles.focusButtonText} numberOfLines={1}>
+                {`${t('home.plan.focus')} · ${t('home.plan.minutes', { minutes: focusMinutes })}`}
+              </Text>
+            </AnimatedPressable>
+          </View>
         </View>
       </View>
 
@@ -190,59 +209,124 @@ export const TodayPlanCard = ({
           <View style={styles.stepNumber}>
             <Text style={styles.stepNumberText}>{index + 2}</Text>
           </View>
-          <TouchableOpacity
-            style={styles.restCopy}
-            onPress={() => onOpen(step)}
-            accessibilityRole="button"
-          >
-            <Text style={styles.restTitle} numberOfLines={2}>
-              {step.title}
-            </Text>
+          <View style={styles.stepBody}>
+            <TouchableOpacity
+              onPress={() => onOpen(step)}
+              accessibilityRole="button"
+              activeOpacity={0.75}
+            >
+              <Text style={styles.restTitle} numberOfLines={2}>
+                {step.title}
+              </Text>
+            </TouchableOpacity>
             {renderMeta(step)}
-          </TouchableOpacity>
+          </View>
         </View>
       ))}
     </View>
   );
 };
 
-const createStyles = ({ colors, radius, type, elevation }: AppTheme) =>
+const createStyles = ({ colors, radius, type, elevation, scheme }: AppTheme) =>
   StyleSheet.create({
     card: {
-      backgroundColor: colors.heroSurface,
-      overflow: 'hidden',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: scheme === 'dark' ? colors.outlineVariant : colors.flameOutline,
       ...elevation.soft,
-      borderRadius: radius.xl,
+      borderRadius: radius.lg,
       padding: SPACING.lg,
+      paddingTop: SPACING.lg + 4,
       marginBottom: SPACING.md,
     },
-    // Recorta el glow al mismo radio de la tarjeta para que el degradado
-    // nunca pinte sobre las esquinas redondeadas.
-    glowWrapper: {
+    // Un velo cálido sobre la superficie convierte el blanco en papel sin
+    // inventar un color nuevo fuera de los tokens.
+    paperWash: {
       position: 'absolute',
       top: 0,
-      left: 0,
       right: 0,
       bottom: 0,
+      left: 0,
+      backgroundColor: colors.flameContainer,
+      opacity: scheme === 'dark' ? 0.06 : 0.18,
+      borderRadius: radius.lg,
+    },
+    paperRules: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
       overflow: 'hidden',
-      borderRadius: radius.xl,
+      borderRadius: radius.lg,
+    },
+    paperRule: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: colors.flameOutline,
+      opacity: 0.55,
+    },
+    paperMargin: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 18,
+      width: StyleSheet.hairlineWidth,
+      backgroundColor: colors.flameOutline,
+      opacity: 0.8,
+    },
+    tape: {
+      position: 'absolute',
+      top: -9,
+      left: '50%',
+      marginLeft: -36,
+      width: 72,
+      height: 18,
+      borderRadius: 2,
+      backgroundColor: colors.flameContainer,
+      opacity: 0.92,
+      transform: [{ rotate: '-2deg' }],
     },
     header: { marginBottom: SPACING.sm },
-    headerLabel: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-    pulseDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.flame },
+    headerLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     eyebrow: {
-      ...type.labelSm,
-      color: colors.onHeroSurface,
-      letterSpacing: 1.2,
-      textTransform: 'uppercase',
+      ...type.brandLabel,
+      color: colors.onSurfaceVariant,
     },
     subtitle: {
       ...type.bodySm,
-      color: colors.onHeroSurfaceVariant,
+      color: colors.onSurfaceVariant,
       marginTop: 2,
     },
-    firstStep: { paddingTop: SPACING.xs },
-    firstTitle: { ...type.titleLg, color: colors.onHeroSurface, marginBottom: SPACING.xs },
+    step: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: SPACING.sm,
+      paddingTop: SPACING.xs,
+    },
+    stepBody: { flex: 1, minWidth: 0 },
+    stepNumber: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 1.5,
+      borderColor: colors.flame,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 3,
+    },
+    stepNumberText: { ...type.labelMd, color: colors.onSurfaceVariant },
+    highlight: {
+      alignSelf: 'flex-start',
+      backgroundColor: colors.flameContainer,
+      borderRadius: 2,
+      paddingHorizontal: 4,
+      marginLeft: -4,
+      marginBottom: SPACING.xs,
+    },
+    firstTitle: { ...type.brandDisplaySm, color: colors.onSurface },
     metaRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -251,13 +335,13 @@ const createStyles = ({ colors, radius, type, elevation }: AppTheme) =>
       marginTop: 2,
     },
     origin: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 },
-    originText: { ...type.bodySm, color: colors.onHeroSurfaceVariant, flexShrink: 1 },
-    reasonText: { ...type.bodySm, color: colors.onHeroSurfaceVariant },
+    originText: { ...type.bodySm, color: colors.onSurfaceVariant, flexShrink: 1 },
+    reasonText: { ...type.bodySm, color: colors.onSurfaceVariant },
     deadlineChip: {
       ...type.labelSm,
       color: colors.onFlame,
       backgroundColor: colors.flame,
-      borderRadius: radius.full,
+      borderRadius: radius.xs,
       paddingHorizontal: SPACING.sm,
       paddingVertical: 2,
       overflow: 'hidden',
@@ -273,16 +357,31 @@ const createStyles = ({ colors, radius, type, elevation }: AppTheme) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 6,
+      gap: 7,
       backgroundColor: colors.flame,
-      borderRadius: radius.full,
-      paddingHorizontal: SPACING.lg,
-      minHeight: 54,
+      borderRadius: radius.md,
+      paddingHorizontal: SPACING.md,
+      minHeight: 52,
+      overflow: 'hidden',
+    },
+    // El borde punteado por dentro hace que el CTA se lea como un sello
+    // pegado a la hoja, no como una píldora más del sistema.
+    stampInset: {
+      position: 'absolute',
+      top: 4,
+      left: 4,
+      right: 4,
+      bottom: 4,
+      borderRadius: radius.sm,
+      borderWidth: 1,
+      borderStyle: 'dashed',
+      borderColor: colors.onFlame,
+      opacity: 0.45,
     },
     focusButtonText: { ...type.labelLg, color: colors.onFlame, flexShrink: 1 },
     playCircle: {
-      width: 28,
-      height: 28,
+      width: 26,
+      height: 26,
       borderRadius: radius.full,
       backgroundColor: colors.onFlame,
       alignItems: 'center',
@@ -293,26 +392,19 @@ const createStyles = ({ colors, radius, type, elevation }: AppTheme) =>
       alignItems: 'flex-start',
       gap: SPACING.sm,
       borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.heroDivider,
+      borderTopColor: colors.flameOutline,
       marginTop: SPACING.md,
       paddingTop: SPACING.md,
     },
-    stepNumber: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
-      backgroundColor: 'rgba(255,255,255,0.10)',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 1,
+    restTitle: { ...type.brandTitle, color: colors.onSurface, marginBottom: 1 },
+    emptyTitle: {
+      ...type.brandDisplaySm,
+      color: colors.onSurface,
+      marginTop: SPACING.xs,
     },
-    stepNumberText: { ...type.labelMd, color: colors.onHeroSurface },
-    restCopy: { flex: 1, minWidth: 0, minHeight: 44 },
-    restTitle: { ...type.titleSm, color: colors.onHeroSurface },
-    emptyTitle: { ...type.brandDisplaySm, color: colors.onHeroSurface, marginTop: SPACING.xs },
     emptyBody: {
       ...type.bodySm,
-      color: colors.onHeroSurfaceVariant,
+      color: colors.onSurfaceVariant,
       marginTop: 2,
     },
     emptyActions: {
@@ -326,10 +418,11 @@ const createStyles = ({ colors, radius, type, elevation }: AppTheme) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
-      backgroundColor: colors.heroDivider,
-      borderRadius: radius.full,
+      borderWidth: 1,
+      borderColor: colors.outline,
+      borderRadius: radius.md,
       paddingHorizontal: SPACING.lg,
       minHeight: 44,
     },
-    secondaryButtonText: { ...type.labelLg, color: colors.onHeroSurface },
+    secondaryButtonText: { ...type.labelLg, color: colors.onSurface },
   });
