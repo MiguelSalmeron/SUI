@@ -9,6 +9,8 @@ export const ALLOWED_ORIGINS = defineString('ALLOWED_ORIGINS', {
 });
 
 export const AZURE_URL = 'https://raiz.services.ai.azure.com/openai/v1/chat/completions';
+export const CHAT_RESPONSES_ENABLED = defineString('CHAT_RESPONSES_ENABLED', { default: 'false' });
+export const AZURE_RESPONSES_URL = AZURE_URL.replace('/chat/completions', '/responses');
 export const MAX_MESSAGES = 12;
 export const MAX_CHARS_PER_MESSAGE = 2000;
 export const MAX_OUTPUT_TOKENS = 600;

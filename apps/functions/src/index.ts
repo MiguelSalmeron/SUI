@@ -4,7 +4,12 @@ import { onRequest } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 import { authenticateBearer } from './chat/auth';
 import { openAzureStream, isUpstreamTimeout } from './chat/azure';
-import { AZURE_MODEL, AZURE_OPENAI_API_KEY, MIN_INSTANCES } from './chat/config';
+import {
+  AZURE_MODEL,
+  AZURE_OPENAI_API_KEY,
+  CHAT_RESPONSES_ENABLED,
+  MIN_INSTANCES,
+} from './chat/config';
 import { checkRateLimit } from './chat/rateLimit';
 import { relayAzureSse } from './chat/sse';
 import { sanitizeMessages } from './chat/validation';
@@ -136,6 +141,14 @@ export const chatProxy = onRequest(
     const proposals =
       Array.isArray(request.body?.capabilities) &&
       request.body.capabilities.includes(CHAT_PLAN_CAPABILITY);
+    const responses =
+      CHAT_RESPONSES_ENABLED.value() === 'true' &&
+      Array.isArray(request.body?.capabilities) &&
+      request.body.capabilities.includes('chat_reasoning_summary_v1');
+    const disconnect = new AbortController();
+    response.once('close', () => {
+      if (!response.writableEnded) disconnect.abort();
+    });
     let upstream: Response;
     try {
       upstream = await openAzureStream(
@@ -146,8 +159,11 @@ export const chatProxy = onRequest(
             ]
           : messages,
         proposals,
+        responses,
+        disconnect.signal,
       );
     } catch (error) {
+      if (disconnect.signal.aborted) return;
       const timeout = isUpstreamTimeout(error);
       logger.error('Failed to reach Azure OpenAI', {
         isTimeout: timeout,
@@ -159,6 +175,7 @@ export const chatProxy = onRequest(
       return;
     }
 
+    if (disconnect.signal.aborted) return;
     if (!upstream.ok || !upstream.body) {
       logger.error('Azure upstream non-ok', {
         status: upstream.status,
@@ -179,7 +196,7 @@ export const chatProxy = onRequest(
     response.set('X-Accel-Buffering', 'no');
     response.flushHeaders();
 
-    await relayAzureSse(upstream, response, proposals);
+    await relayAzureSse(upstream, response, proposals, responses, disconnect.signal);
   },
 );
 

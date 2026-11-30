@@ -32,10 +32,13 @@ Crea un archivo local de entorno de Functions, usando `apps/functions/.env.examp
 
 ```env
 AZURE_MODEL=gpt-5-mini
+CHAT_RESPONSES_ENABLED=false
 CHAT_MIN_INSTANCES=0
 ```
 
 `CHAT_MIN_INSTANCES=0` evita cómputo inactivo durante desarrollo. Evalúa `1` en producción solo si el cold start incumple el objetivo de latencia y el costo es aceptable.
+
+En pruebas, fijá `CHAT_RESPONSES_ENABLED=true` para verificar el resumen en vivo con el deployment de Azure. El cliente actualizado solicita Responses API. Los clientes anteriores siguen usando Chat Completions. Si el deployment falla con Responses API, podés volver a `false`.
 
 ## 4. Compilar
 

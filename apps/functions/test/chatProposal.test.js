@@ -8,7 +8,7 @@ const plan = {
 };
 const delta = (content) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
 const stop = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
-const relay = async (source, enabled = true, broken = false) => {
+const relay = async (source, enabled = true, broken = false, responses = false) => {
   const bytes = new TextEncoder().encode(source);
   const stream = new ReadableStream({
     start(controller) {
@@ -27,6 +27,7 @@ const relay = async (source, enabled = true, broken = false) => {
       end() {},
     },
     enabled,
+    responses,
   );
   return result;
 };
@@ -105,4 +106,59 @@ test('error de transporte nunca publica propuesta parcial', async () => {
   const result = await relay(delta(CHAT_PLAN_START + JSON.stringify(plan)), true, true);
   assert.equal(result.includes('event: proposal'), false);
   assert.ok(result.includes('stream_interrupted'));
+});
+
+const responseEvent = (type, fields = {}) =>
+  `event: ${type}\r\ndata: ${JSON.stringify({ type, ...fields })}\r\n\r\n`;
+
+test('Responses separa resumen público, respuesta y propuesta en un stream fragmentado', async () => {
+  const summary = (text, output_index = 0) =>
+    responseEvent('response.reasoning_summary_text.delta', {
+      delta: text,
+      output_index,
+      summary_index: 0,
+    });
+  const result = await relay(
+    responseEvent('response.reasoning_text.delta', { delta: 'oculto' }) +
+      summary('Revisé ') +
+      summary('opciones.') +
+      summary('Elegí un paso.', 2) +
+      responseEvent('response.output_text.delta', { delta: 'Acá tenés un paso. ' }) +
+      responseEvent('response.output_text.delta', {
+        delta: CHAT_PLAN_START + JSON.stringify(plan) + CHAT_PLAN_END,
+      }) +
+      responseEvent('response.completed'),
+    true,
+    false,
+    true,
+  );
+  const items = Array.from(result.matchAll(/event: reasoning_summary\ndata: (.+)\n/g), (match) =>
+    JSON.parse(match[1]),
+  );
+  assert.deepEqual(items, [
+    { delta: 'Revisé ', part: 0 },
+    { delta: 'opciones.', part: 0 },
+    { delta: 'Elegí un paso.', part: 1 },
+  ]);
+  assert.equal(result.includes('oculto'), false);
+  assert.equal(content(result), 'Acá tenés un paso. ');
+  assert.ok(result.indexOf('event: reasoning_summary') < result.indexOf('data: {"content"'));
+  assert.ok(result.indexOf('event: proposal') < result.indexOf('data: [DONE]'));
+});
+
+test('Responses conserva texto parcial y no publica propuestas tras un fin incompleto o perdido', async () => {
+  const chunk = responseEvent('response.output_text.delta', {
+    delta: 'Texto parcial. ' + CHAT_PLAN_START + JSON.stringify(plan) + CHAT_PLAN_END,
+  });
+  for (const [suffix, error] of [
+    [responseEvent('response.incomplete'), 'response_incomplete'],
+    [responseEvent('response.failed'), 'stream_interrupted'],
+    ['', 'stream_interrupted'],
+  ]) {
+    const result = await relay(chunk + suffix, true, false, true);
+    assert.equal(content(result), 'Texto parcial. ');
+    assert.match(result, new RegExp(error));
+    assert.doesNotMatch(result, /event: proposal/);
+    assert.match(result, /data: \[DONE\]\n\n$/);
+  }
 });
