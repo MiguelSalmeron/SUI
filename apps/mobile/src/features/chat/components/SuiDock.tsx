@@ -12,6 +12,8 @@ import type { PresencePose, PresenceState } from '../hooks/useSuiPresence';
 type Props = {
   presence: PresenceState;
   speakSignal: number;
+  scanSignal?: number;
+  incoming?: boolean;
   label: TranslationKey | null;
   animated?: boolean;
   showAvatar?: boolean;
@@ -25,13 +27,15 @@ export const POSES: Record<PresenceState, PresencePose> = {
   thinking: 'think',
   reading: 'read',
   speaking: 'speak',
-  warm: 'warm',
+  warm: 'nod',
   concern: 'concern',
 };
 
 export const SuiDock = React.memo(function SuiDock({
   presence,
   speakSignal,
+  scanSignal,
+  incoming,
   label,
   animated = true,
   showAvatar = true,
@@ -44,6 +48,7 @@ export const SuiDock = React.memo(function SuiDock({
   const reduceMotion = useReduceMotion();
   const light = useRef(new Animated.Value(0)).current;
   const working = presence === 'thinking' || presence === 'reading' || presence === 'speaking';
+  const processing = presence === 'thinking' || presence === 'reading';
   useEffect(() => {
     if (!halo) return;
     let transition: Animated.CompositeAnimation | undefined;
@@ -54,13 +59,25 @@ export const SuiDock = React.memo(function SuiDock({
         light.setValue(visible);
         return;
       }
-      transition = Animated.timing(light, {
-        toValue: visible,
-        duration: MOTION.durations.quick,
-        easing: MOTION.easings.decelerate,
-        useNativeDriver: Platform.OS !== 'web',
-        isInteraction: false,
-      });
+      const timing = (toValue: number, duration: number) =>
+        Animated.timing(light, {
+          toValue,
+          duration,
+          easing: MOTION.easings.decelerate,
+          useNativeDriver: Platform.OS !== 'web',
+          isInteraction: false,
+        });
+      if (processing) {
+        transition = Animated.loop(
+          Animated.sequence([
+            timing(1, MOTION.durations.breathe / 2),
+            timing(0.55, MOTION.durations.breathe / 2),
+          ]),
+          { resetBeforeIteration: false },
+        );
+      } else {
+        transition = timing(visible, MOTION.durations.quick);
+      }
       transition.start();
     };
     update(AppState.currentState === 'active');
@@ -69,7 +86,7 @@ export const SuiDock = React.memo(function SuiDock({
       transition?.stop();
       subscription.remove();
     };
-  }, [animated, halo, light, reduceMotion, working]);
+  }, [animated, halo, light, reduceMotion, working, processing]);
   return (
     <View style={styles.row} accessible={false} testID="sui-dock">
       {halo ? (
@@ -87,6 +104,10 @@ export const SuiDock = React.memo(function SuiDock({
           size={36}
           pose={POSES[presence]}
           speakSignal={speakSignal}
+          scanSignal={scanSignal}
+          incoming={incoming}
+          thinkingMotion
+          active={animated}
           {...(!animated ? { enabled: false } : {})}
         />
       )}

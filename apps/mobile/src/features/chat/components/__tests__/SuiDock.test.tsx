@@ -20,12 +20,13 @@ describe('SuiDock', () => {
     ['thinking', 'think'],
     ['reading', 'read'],
     ['speaking', 'speak'],
-    ['warm', 'warm'],
+    ['warm', 'nod'],
     ['concern', 'concern'],
   ])('%s usa pose %s, avatar 36 dp y señal declarativa', async (presence, pose) => {
     await render(<SuiDock presence={presence} speakSignal={3} label={null} />);
-    expect(jest.mocked(SuiAnimatedMark).mock.calls.at(-1)?.[0]).toEqual({
+    expect(jest.mocked(SuiAnimatedMark).mock.calls.at(-1)?.[0]).toMatchObject({
       size: 36,
+      thinkingMotion: true,
       pose,
       speakSignal: 3,
     });

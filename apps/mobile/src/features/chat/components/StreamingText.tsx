@@ -19,12 +19,11 @@ export const StreamingText = ({ content, active, style }: Props) => {
   const animate = active && foreground && reduceMotion === false;
 
   useEffect(() => {
-    if (!active) return;
     const subscription = AppState.addEventListener('change', (state) =>
       setForeground(state === 'active'),
     );
     return () => subscription.remove();
-  }, [active]);
+  }, []);
 
   useEffect(() => {
     const prior = previous.current;
@@ -39,7 +38,7 @@ export const StreamingText = ({ content, active, style }: Props) => {
     opacity.setValue(1);
     const settle = Animated.timing(opacity, {
       toValue: 0,
-      duration: MOTION.durations.quick,
+      duration: MOTION.durations.smooth,
       easing: MOTION.easings.decelerate,
       useNativeDriver: false,
       isInteraction: false,
@@ -67,6 +66,12 @@ export const StreamingText = ({ content, active, style }: Props) => {
           style={[
             gradientStyle,
             {
+              textShadowColor: opacity.interpolate({
+                inputRange: [0, 1],
+                outputRange: ['transparent', colors.primary],
+              }),
+              textShadowOffset: { width: 0, height: 1 },
+              textShadowRadius: 4,
               color: opacity.interpolate({
                 inputRange: [0, 1],
                 outputRange: [colors.onSurface, gradientStyle ? 'transparent' : colors.primary],

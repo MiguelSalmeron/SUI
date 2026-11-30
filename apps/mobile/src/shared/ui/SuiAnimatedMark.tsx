@@ -9,6 +9,9 @@ type Props = {
   winkSignal?: number;
   pose?: PresencePose;
   speakSignal?: number;
+  scanSignal?: number;
+  incoming?: boolean;
+  thinkingMotion?: boolean;
   size?: number;
   enabled?: boolean;
   active?: boolean;
@@ -18,6 +21,9 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
   winkSignal = 0,
   pose: controlledPose = 'idle',
   speakSignal = 0,
+  scanSignal = 0,
+  incoming = false,
+  thinkingMotion = false,
   size = 58,
   enabled = true,
   active = true,
@@ -141,7 +147,8 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
   }, [autonomousActive, gazeX, gazeY, blink]);
 
   useEffect(() => {
-    if (!animate || !active || controlledPose !== 'read') return;
+    if (!animate || !active || (controlledPose !== 'think' && controlledPose !== 'read')) return;
+    if (controlledPose === 'think' && !incoming && !scanSignal) return;
     const timing = (toValue: number) =>
       Animated.timing(gazeX, {
         toValue,
@@ -150,13 +157,37 @@ export const SuiAnimatedMark = React.memo(function SuiAnimatedMark({
         useNativeDriver: Platform.OS !== 'web',
         isInteraction: false,
       });
-    const scan = Animated.sequence([timing(-2), timing(2), timing(0)]);
+    const scan = Animated.sequence(
+      controlledPose === 'think' && !scanSignal
+        ? [timing(2), timing(0)]
+        : [timing(-2), timing(2), timing(0)],
+    );
     scan.start();
     return () => {
       scan.stop();
       gazeX.setValue(0);
     };
-  }, [animate, active, controlledPose, gazeX]);
+  }, [animate, active, controlledPose, gazeX, scanSignal, incoming]);
+
+  useEffect(() => {
+    if (!animate || !active || !thinkingMotion || controlledPose !== 'think') return;
+    const timing = (toValue: number) =>
+      Animated.timing(blink, {
+        toValue,
+        duration: MOTION.durations.smooth,
+        easing: MOTION.easings.gentle,
+        useNativeDriver: Platform.OS !== 'web',
+        isInteraction: false,
+      });
+    const thinking = Animated.loop(
+      Animated.sequence([Animated.delay(MOTION.durations.breathe), timing(0.65), timing(1)]),
+    );
+    thinking.start();
+    return () => {
+      thinking.stop();
+      blink.setValue(1);
+    };
+  }, [active, animate, blink, controlledPose, thinkingMotion]);
 
   useEffect(() => {
     const changed = lastWinkSignal.current !== winkSignal;

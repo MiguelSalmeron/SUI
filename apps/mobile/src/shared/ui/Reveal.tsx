@@ -7,6 +7,7 @@ type Props = {
   children: ReactNode;
   /** Escalona la entrada para que las tarjetas no aparezcan todas de golpe. */
   delay?: number;
+  enabled?: boolean;
 };
 
 /**
@@ -16,7 +17,7 @@ type Props = {
  * desconocido entrega el contenido ya en su lugar, sin estados intermedios.
  * Vive en `shared/ui` porque Inicio, Progreso y Bienvenida la comparten.
  */
-export const Reveal = ({ children, delay = 0 }: Props) => {
+export const Reveal = ({ children, delay = 0, enabled = true }: Props) => {
   const reduceMotion = useReduceMotion();
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(MOTION.distances.subtle)).current;
@@ -24,7 +25,7 @@ export const Reveal = ({ children, delay = 0 }: Props) => {
 
   useEffect(() => {
     animation.current?.stop();
-    if (reduceMotion !== false) {
+    if (!enabled || reduceMotion !== false) {
       opacity.setValue(1);
       translateY.setValue(0);
       return;
@@ -49,7 +50,7 @@ export const Reveal = ({ children, delay = 0 }: Props) => {
     ]);
     animation.current.start();
     return () => animation.current?.stop();
-  }, [delay, opacity, reduceMotion, translateY]);
+  }, [delay, enabled, opacity, reduceMotion, translateY]);
 
   return <Animated.View style={{ opacity, transform: [{ translateY }] }}>{children}</Animated.View>;
 };
