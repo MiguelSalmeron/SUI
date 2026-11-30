@@ -9,7 +9,7 @@ jest.mock('@/features/planning/public', () => ({
   blocksForDate: () => [],
   makePlanningContext: jest.fn(),
 }));
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
 // Acá se prueba lo que el jurado ve: agenda liviana, ancla y fantasma.
 // Sin lógica duplicada, solo comportamiento visible.
@@ -84,7 +84,8 @@ jest.mock('@/shared/i18n/i18n', () => ({
   useI18n: () => ({
     locale: 'es',
     t: (key: string) => key,
-    formatDate: () => 'septiembre 2026',
+    formatDate: (date: Date, options: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('es', options).format(date),
   }),
 }));
 jest.mock('@/shared/theme/theme', () => {
@@ -126,24 +127,35 @@ describe('CalendarScreen liviana', () => {
     mockConnected = false;
     mockHabitDue = true;
     mockDismissed = false;
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 10, 30, 9));
   });
 
-  it('muestra 14 días por defecto y 42 al expandir', async () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('muestra una semana completa al final de mes y permite expandir y cerrar', async () => {
     const screen = await render(<CalendarScreen />);
-    expect(dayCells(screen)).toHaveLength(14);
-    fireEvent.press(screen.getByText('calendar.showMonth'));
-    await waitFor(() => expect(dayCells(screen)).toHaveLength(42));
+    expect(dayCells(screen)).toHaveLength(7);
+    await fireEvent.press(screen.getByRole('button', { name: 'calendar.showMonth' }));
+    expect(dayCells(screen)).toHaveLength(42);
+    await fireEvent.press(screen.getByRole('button', { name: 'calendar.showLess' }));
+    expect(dayCells(screen)).toHaveLength(7);
   });
 
-  it('anuncia día con conteo y contexto', async () => {
+  it('avanza una semana cruzando el mes y vuelve a hoy', async () => {
     const screen = await render(<CalendarScreen />);
-    expect(dayCells(screen).length).toBeGreaterThan(0);
+    const day = (name: RegExp) => screen.getByRole('button', { name, selected: true });
+    expect(day(/lunes,? 30 de noviembre.*1 calendar\.activity/i)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'calendar.nextWeek' }));
+    expect(day(/lunes,? 7 de diciembre/i)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'calendar.backToday' }));
+    expect(day(/lunes,? 30 de noviembre/i)).toBeTruthy();
   });
 
   it('fantasma compacto con día lleno y descarte persiste', async () => {
     const screen = await render(<CalendarScreen />);
     expect(screen.getByText('calendar.connectGhost')).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name: 'calendar.dismiss' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'calendar.dismiss' }));
     expect(mockSetDismissed).toHaveBeenCalledWith(true);
   });
 
@@ -157,6 +169,7 @@ describe('CalendarScreen liviana', () => {
     mockConnected = true;
     const connected = await render(<CalendarScreen />);
     expect(connected.queryByText('calendar.connectGhost')).toBeNull();
+    await connected.unmount();
     mockConnected = false;
     mockDismissed = true;
     const dismissed = await render(<CalendarScreen />);
