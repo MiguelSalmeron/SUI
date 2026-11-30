@@ -49,7 +49,7 @@ describe('ChatMessage', () => {
 
     expect(screen.getByText('Me cuesta arrancar')).toBeTruthy();
     expect(screen.getByTestId('chat-user-surface').props.style.backgroundColor).toBeUndefined();
-    expect(screen.getByText('chat.you')).toBeTruthy();
+    expect(screen.queryByText('chat.you')).toBeNull();
     expect(screen.getByText('Me cuesta arrancar').props.selectable).toBe(true);
     expect(screen.queryByRole('button', { name: 'chat.copy' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'chat.retry' })).toBeNull();

@@ -8,6 +8,7 @@ import {
   localDateKey,
 } from '@/shared/domain/productivity/pure';
 import type { Goal, GoogleEvent, Habit } from '@/shared/types/models';
+import { eventIntervals } from '@/shared/infrastructure/calendar/availability';
 import type { FocusTarget } from '@/shared/focus/focusTypes';
 
 export interface ScheduledBlock {
@@ -48,17 +49,7 @@ const localMinute = (date: Date, minute: number): number => {
 };
 const overlap = (start: number, end: number, intervals: Interval[], gap = 0): boolean =>
   intervals.some((item) => start < item.end + gap && end + gap > item.start);
-export function eventIntervals(events: GoogleEvent[]): Interval[] {
-  return events
-    .filter((event) => event.transparency !== 'transparent')
-    .flatMap((event) => {
-      const start = new Date(event.startAt).getTime();
-      const endDate = new Date(`${event.endAt.slice(0, 10)}T00:00:00`);
-      endDate.setDate(endDate.getDate() + 1);
-      const end = event.allDay ? endDate.getTime() : new Date(event.endAt).getTime();
-      return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
-    });
-}
+export { eventIntervals };
 export function buildAdaptivePlan(input: {
   goals: Goal[];
   habits: Habit[];

@@ -137,10 +137,22 @@ export const buildPayload = (
   profile: EmotionalProfile,
   history: ChatMessage[],
   proposals = false,
+  { asGoal, availability }: { asGoal?: boolean; availability?: string[] } = {},
 ): PromptMessage[] => {
+  const inEnglish = profile.locale === 'en';
+  const goal = asGoal
+    ? inEnglish
+      ? 'Help turn the latest message into a new goal with a first step. '
+      : 'Ayudá a convertir el último mensaje en una nueva meta con un primer paso. '
+    : '';
+  const schedule = availability
+    ? inEnglish
+      ? `Today's available times in local time: ${availability.join(', ') || 'no open blocks'}. Use these only if relevant to the current message. `
+      : `Disponibilidad de hoy en hora local: ${availability.join(', ') || 'sin bloques libres'}. Usala solo si aplica al mensaje actual. `
+    : '';
   const system: PromptMessage = {
     role: 'system',
-    content: buildSystemPrompt(profile, proposals),
+    content: goal + schedule + buildSystemPrompt(profile, proposals),
   };
 
   const recent = history

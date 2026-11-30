@@ -7,6 +7,7 @@ import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { ChatMessage as ChatMessageType } from '../types/chat';
 import { useI18n } from '@/shared/i18n/i18n';
 import { StreamingText } from './StreamingText';
+import { Reveal } from '@/shared/ui/Reveal';
 import { ChatThinking } from './ChatThinking';
 
 interface Props {
@@ -20,6 +21,10 @@ interface Props {
   avatar?: ReactNode;
   compact?: boolean;
   inFocus?: boolean;
+  progress?: ReactNode;
+  hideWaiting?: boolean;
+  incomplete?: boolean;
+  entering?: boolean;
 }
 
 export const ChatMessage = React.memo(function ChatMessage({
@@ -31,6 +36,10 @@ export const ChatMessage = React.memo(function ChatMessage({
   avatar,
   compact = false,
   inFocus = true,
+  progress,
+  hideWaiting,
+  incomplete,
+  entering,
 }: Props) {
   const theme = useAppTheme();
   const { colors } = theme;
@@ -50,6 +59,7 @@ export const ChatMessage = React.memo(function ChatMessage({
 
   const active = isActive ?? !!message.streaming;
   const showWaiting = active && message.content.length === 0;
+  const enteredDuringStream = useRef(active);
   const showCopyRetry = isLastAssistant && !active;
 
   const handleCopy = async () => {
@@ -68,14 +78,15 @@ export const ChatMessage = React.memo(function ChatMessage({
 
   if (isUser) {
     return (
-      <View style={styles.userRow}>
-        <View style={styles.userContent} testID="chat-user-surface">
-          <Text style={[styles.author, styles.userAuthor]}>{t('chat.you')}</Text>
-          <Text selectable style={styles.userText}>
-            {message.content}
-          </Text>
+      <Reveal enabled={!!entering && inFocus}>
+        <View style={styles.userRow}>
+          <View style={styles.userContent} testID="chat-user-surface">
+            <Text selectable style={styles.userText}>
+              {message.content}
+            </Text>
+          </View>
         </View>
-      </View>
+      </Reveal>
     );
   }
 
@@ -93,17 +104,24 @@ export const ChatMessage = React.memo(function ChatMessage({
           {compact ? avatar : null}
           <Text style={styles.assistantAuthor}>{t('chat.assistantName')}</Text>
         </View>
+        {progress}
         {showWaiting ? (
-          <ChatThinking text={waitingText ?? t('chat.activity.waiting')} style={styles.botText} />
+          hideWaiting ? null : (
+            <ChatThinking text={waitingText ?? t('chat.activity.waiting')} style={styles.botText} />
+          )
         ) : (
-          <StreamingText
-            content={message.content}
-            active={active && inFocus && !message.error}
-            style={styles.botText}
-          />
+          <Reveal enabled={enteredDuringStream.current && inFocus}>
+            <StreamingText
+              content={message.content}
+              active={active && inFocus && !message.error}
+              style={styles.botText}
+            />
+          </Reveal>
         )}
         {message.error && !message.streaming && (
-          <Text style={styles.errorText}>{t('chat.connectionLost')}</Text>
+          <Text style={styles.errorText}>
+            {t(incomplete ? 'chat.reasoning.incomplete' : 'chat.connectionLost')}
+          </Text>
         )}
         {showCopyRetry && (
           <View style={styles.actions}>
@@ -141,8 +159,6 @@ const createStyles = ({ colors, type }: AppTheme) =>
       marginBottom: SPACING.lg,
     },
     userContent: { maxWidth: '82%' },
-    author: { ...type.labelMd, color: colors.onSurfaceVariant, marginBottom: SPACING.xs },
-    userAuthor: { textAlign: 'right' },
     userText: {
       ...type.bodyLg,
       color: colors.onSurface,

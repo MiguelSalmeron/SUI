@@ -32,6 +32,8 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
 
 export interface StreamHandlers {
   onProposal?: (proposal: ChatPlanProposal) => void;
+  onReasoning?: (delta: string, part: number) => void;
+  onIncomplete?: () => void;
   onChunk: (delta: string) => void;
   onDone: () => void;
   onError: (message: string) => void;
@@ -49,6 +51,7 @@ export const streamChat = async (
   payload: PromptMessage[],
   handlers: StreamHandlers,
   proposals = false,
+  signal?: AbortSignal,
 ): Promise<StreamController> => {
   if (!PROXY_URL) {
     handlers.onError('Falta configurar EXPO_PUBLIC_CHAT_PROXY_URL (URL del proxy de chat).');
@@ -65,6 +68,7 @@ export const streamChat = async (
     if (!auth.currentUser) await signInAnon();
     const user = auth.currentUser;
     if (!user) throw new Error('no-auth');
+    if (signal?.aborted) return { cancel: () => undefined };
     idToken = await user.getIdToken();
     // Sin techo: el token es opcional para el proxy en modo monitor.
     appCheckToken = await withTimeout(getAppCheckToken(), APP_CHECK_TIMEOUT_MS, '');
@@ -74,7 +78,9 @@ export const streamChat = async (
     return { cancel: () => undefined };
   }
 
-  const es = new EventSource<'proposal'>(PROXY_URL, {
+  if (signal?.aborted) return { cancel: () => undefined };
+  const timeout = proposals || handlers.onReasoning ? 95000 : 30000;
+  const es = new EventSource<'proposal' | 'reasoning_summary'>(PROXY_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -83,11 +89,20 @@ export const streamChat = async (
     },
     body: JSON.stringify({
       messages: payload,
-      ...(proposals ? { capabilities: [CHAT_PLAN_CAPABILITY], localDate: localDateKey() } : {}),
+      ...(proposals || handlers.onReasoning
+        ? {
+            capabilities: [
+              ...(proposals ? [CHAT_PLAN_CAPABILITY] : []),
+              ...(handlers.onReasoning ? ['chat_reasoning_summary_v1'] : []),
+            ],
+            ...(proposals ? { localDate: localDateKey() } : {}),
+          }
+        : {}),
     }),
     // Una sola conexión: sin reconexión automática.
     pollingInterval: 0,
-    timeout: proposals ? 95000 : 30000,
+    timeoutBeforeConnection: 0,
+    timeout,
   });
 
   let pendingProposal: ChatPlanProposal | null = null;
@@ -95,10 +110,19 @@ export const streamChat = async (
   const finish = (fn: () => void) => {
     if (finished) return;
     finished = true;
+    clearTimeout(watchdog);
+    signal?.removeEventListener('abort', cancel);
     es.removeAllEventListeners();
     es.close();
     fn();
   };
+
+  const watchdog = setTimeout(
+    () => finish(() => handlers.onError('Se interrumpió la respuesta.')),
+    timeout,
+  );
+  const cancel = () => finish(() => undefined);
+  signal?.addEventListener('abort', cancel, { once: true });
 
   es.addEventListener('message', (event) => {
     const data = event.data;
@@ -115,7 +139,11 @@ export const streamChat = async (
     try {
       const parsed = JSON.parse(data) as { content?: string; error?: string };
       if (parsed.error) {
-        finish(() => handlers.onError('Se interrumpió la respuesta.'));
+        finish(() => {
+          if (parsed.error === 'response_incomplete' && handlers.onIncomplete)
+            handlers.onIncomplete();
+          else handlers.onError('Se interrumpió la respuesta.');
+        });
         return;
       }
       if (parsed.content) {
@@ -123,6 +151,17 @@ export const streamChat = async (
       }
     } catch {
       // Línea parcial o comentario keep-alive: ignorar.
+    }
+  });
+
+  es.addEventListener('reasoning_summary', (event) => {
+    if (finished || !event.data || !handlers.onReasoning) return;
+    try {
+      const { delta, part } = JSON.parse(event.data);
+      if (typeof delta === 'string' && Number.isInteger(part) && part >= 0)
+        handlers.onReasoning(delta, part);
+    } catch {
+      return;
     }
   });
 
@@ -147,6 +186,6 @@ export const streamChat = async (
   });
 
   return {
-    cancel: () => finish(() => undefined),
+    cancel,
   };
 };

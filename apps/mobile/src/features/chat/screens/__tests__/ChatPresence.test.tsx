@@ -1,4 +1,5 @@
-import type { ReactElement } from 'react';
+import { isValidElement, type ComponentProps, type ReactElement } from 'react';
+import type { ChatTurnActivity } from '../../components/ChatTurnActivity';
 import { ChatPlanCard } from '../../components/ChatPlanCard';
 import { hasActivePomodoroSession } from '@/features/pomodoro/public';
 jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
@@ -21,6 +22,11 @@ import { streamChat } from '../../services/chatStream';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CHAT_DRAFT_KEY, saveChatDraft } from '../../services/chatDraft';
 import { detectCrisis } from '../../services/crisisDetection';
+import {
+  PlanningCalendarContext,
+  type CalendarRead,
+  type PlanningCalendarState,
+} from '@/shared/infrastructure/calendar/planningCalendar';
 
 jest.mock('@/shared/theme/theme', () => ({
   SPACING: { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 },
@@ -249,6 +255,13 @@ describe('ChatScreen v2', () => {
 
   const input = () => jest.mocked(ChatInput).mock.calls.at(-1)![0];
   const message = () => jest.mocked(ChatMessageComponent).mock.calls.at(-1)![0];
+  const progress = () => {
+    const node = message().progress;
+    if (!isValidElement<ComponentProps<typeof ChatTurnActivity>>(node)) {
+      throw new Error('Falta actividad del turno');
+    }
+    return node.props;
+  };
   const mascot = () =>
     (
       message().avatar as ReactElement<{
@@ -311,6 +324,85 @@ describe('ChatScreen v2', () => {
     await act(async () => jest.mocked(streamChat).mock.calls.at(-1)![1].onChunk('Paso'));
     await refresh();
     expect(message().waitingText).toBeNull();
+    await screen.unmount();
+  });
+
+  it('consulta la agenda por envío y solo adjunta bloques libres al mensaje autorizado', async () => {
+    jest.setSystemTime(new Date(2026, 10, 29, 8));
+    const readForChat = jest.fn(async (): Promise<CalendarRead> => ({
+      kind: 'read',
+      events: [
+        {
+          id: 'id-privado',
+          calendarId: 'primary',
+          date: '2026-11-29',
+          title: 'Título privado',
+          location: 'Lugar privado',
+          startAt: '2026-11-29T09:00:00',
+          endAt: '2026-11-29T10:00:00',
+          allDay: false,
+          type: 'event',
+          source: 'google',
+        },
+      ],
+    }));
+    const calendar: PlanningCalendarState = {
+      data: [],
+      lastSyncedAt: null,
+      status: 'connected',
+      connected: true,
+      sync: jest.fn(),
+      readForChat,
+    };
+    const screen = await render(
+      <PlanningCalendarContext.Provider value={calendar}>
+        <ChatScreen navigation={{ goBack: jest.fn() }} />
+      </PlanningCalendarContext.Provider>,
+    );
+    expect(readForChat).not.toHaveBeenCalled();
+    await act(async () => {
+      input().calendar?.onPress();
+    });
+    expect(input().calendar?.enabled).toBe(true);
+    expect(readForChat).not.toHaveBeenCalled();
+    await act(async () => input().onSend('¿Cuándo trabajo en mi meta?'));
+    expect(readForChat).toHaveBeenCalledTimes(1);
+    const [payload, callbacks] = jest.mocked(streamChat).mock.calls[0];
+    expect(payload[0].content).toContain('08:00–09:00, 10:00–24:00');
+    expect(JSON.stringify(payload)).not.toMatch(/Título privado|Lugar privado|id-privado/);
+    expect(input().calendar?.enabled).toBe(false);
+    await act(async () => {
+      callbacks.onReasoning?.('Revisé tu disponibilidad.', 0);
+    });
+    expect(progress().activity.summary).toEqual({ 0: 'Revisé tu disponibilidad.' });
+    expect(message().message.content).toBe('');
+    await act(async () => callbacks.onIncomplete?.());
+    expect(message().incomplete).toBe(true);
+    await screen.unmount();
+  });
+
+  it('una consulta fallida deja decidir antes de enviar a Sui', async () => {
+    const calendar: PlanningCalendarState = {
+      data: [],
+      lastSyncedAt: null,
+      status: 'connected',
+      connected: true,
+      sync: jest.fn(),
+      readForChat: jest.fn(async (): Promise<CalendarRead> => ({ kind: 'reauth' })),
+    };
+    const screen = await render(
+      <PlanningCalendarContext.Provider value={calendar}>
+        <ChatScreen navigation={{ goBack: jest.fn() }} />
+      </PlanningCalendarContext.Provider>,
+    );
+    await act(async () => input().calendar?.onPress());
+    await act(async () => input().onSend('¿Qué hago hoy?'));
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(progress().activity.calendar).toBe('reauth');
+    await act(async () => progress().onSkipCalendar());
+    const [payload] = jest.mocked(streamChat).mock.calls[0];
+    expect(payload[0].content).not.toContain('Disponibilidad de hoy');
+    expect(payload.at(-1)?.content).toBe('¿Qué hago hoy?');
     await screen.unmount();
   });
 
@@ -477,7 +569,13 @@ describe('ChatScreen v2', () => {
             `${label}. chat.quick.${descriptions[index]}Desc`,
           );
           await fireEvent.press(screen.getByText(label));
-          expect(input().text).toBe(`${label}Prompt`);
+          if (label === 'chat.plan.idea') {
+            expect(input().text).toBe('');
+            expect(input().goalMode).toBe(true);
+          } else {
+            expect(input().text).toBe(`${label}Prompt`);
+            expect(input().goalMode).toBe(false);
+          }
         }
         expect(streamChat).not.toHaveBeenCalled();
         await screen.unmount();

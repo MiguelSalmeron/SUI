@@ -8,6 +8,7 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   TextInput,
@@ -32,6 +33,9 @@ import { useSuiPresence } from '../hooks/useSuiPresence';
 import { SuiDock, POSES } from '../components/SuiDock';
 import { activityForProfile, deriveChatPhase } from '../model/chatActivity';
 import type { TranslationKey } from '@/shared/i18n/translations';
+import { ChatTurnActivity, type TurnActivity } from '../components/ChatTurnActivity';
+import { availableToday } from '@/shared/infrastructure/calendar/availability';
+import { usePlanningCalendar } from '@/shared/infrastructure/calendar/planningCalendar';
 import { ChatInput } from '../components/ChatInput';
 import { EmergencyOverlay } from '../components/EmergencyOverlay';
 import { useChatStore } from '../store/useChatStore';
@@ -126,6 +130,34 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const localLoaded = useProductivityStore((state) => state.localLoaded);
   const { locale, t, formatDate } = useI18n();
   const { user } = useContext(AuthContext);
+  const {
+    readForChat,
+    connect: connectGoogleCalendar,
+    configured: calendarConfigured,
+    connected: calendarConnected,
+  } = usePlanningCalendar();
+  const [turns, setTurns] = useState<Record<string, TurnActivity>>({});
+  const [calendarEnabled, setCalendarEnabled] = useState(false);
+  const [goalMode, setGoalMode] = useState(false);
+  const [sentUserId, setSentUserId] = useState<string>();
+  const [webKeyboardInset, setWebKeyboardInset] = useState(0);
+  const [connectingCalendar, setConnectingCalendar] = useState(false);
+  const calendarConnectRef = useRef(false);
+  const calendarAttempt = useRef<{
+    id: string;
+    focus?: ChatFocusOffer;
+    goalMode: boolean;
+    waiting: boolean;
+  } | null>(null);
+  const summaryMotionAt = useRef(-Infinity);
+  const [scanSignal, setScanSignal] = useState(0);
+  const updateTurn = useCallback((id: string, update: (turn: TurnActivity) => TurnActivity) => {
+    setTurns((previous) => {
+      const turn = previous[id] ?? {};
+      const next = update(turn);
+      return turn === next ? previous : { ...previous, [id]: next };
+    });
+  }, []);
 
   const [crisisConfig, setCrisisConfig] = useState<CrisisConfig>(DEFAULT_CRISIS_CONFIG);
   const [overlayVisible, setOverlayVisible] = useState(false);
@@ -134,6 +166,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   currentDraft.current = draft;
   const draftFocus = useRef<ChatFocusOffer | undefined>(undefined);
   const draftRevision = useRef(0);
+  const lastSentGoalMode = useRef(false);
   const lastSentFocus = useRef<ChatFocusOffer | undefined>(undefined);
   const [unavailableFocus, setUnavailableFocus] = useState<ChatFocusOffer | null>(null);
   const [completedAssistantId, setCompletedAssistantId] = useState<string | null>(null);
@@ -145,6 +178,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   );
   const listRef = useRef<FlatList<ChatMessageType>>(null);
   const controllerRef = useRef<StreamController | null>(null);
+  const streamAbort = useRef<AbortController | null>(null);
   const requestRef = useRef<string | null>(null);
   const inputRef = useRef<TextInput>(null);
   const scrollFrame = useRef<ReturnType<typeof requestAnimationFrame> | null>(null);
@@ -178,6 +212,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           {
             label: t('chat.plan.idea'),
             prompt: t('chat.plan.ideaPrompt'),
+            goalMode: true,
             description: t('chat.quick.ideaDesc'),
             icon: 'bulb-outline' as const,
           },
@@ -225,16 +260,25 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const previousOwner = useRef(owner);
   useEffect(() => {
     useChatStore.getState().bindOwner?.(owner);
-    if (previousOwner.current !== owner) {
+    const finishingGuestSignIn =
+      previousOwner.current === null && user?.isAnonymous && requestRef.current !== null;
+    if (previousOwner.current !== owner && !finishingGuestSignIn) {
       lastSentFocus.current = undefined;
+      lastSentGoalMode.current = false;
+      calendarAttempt.current = null;
+      setTurns({});
+      setCalendarEnabled(false);
+      setGoalMode(false);
+      setSentUserId(undefined);
       const id = requestRef.current;
       requestRef.current = null;
+      streamAbort.current?.abort();
       controllerRef.current?.cancel();
       controllerRef.current = null;
       if (id) useChatStore.getState().markError(id);
     }
     previousOwner.current = owner;
-  }, [owner]);
+  }, [owner, user?.isAnonymous]);
 
   const focusPlan = useCallback(
     (result: ChatPlanResult) => {
@@ -277,10 +321,17 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   const cancelClear = useCallback(() => setClearVisible(false), []);
   const handleClear = useCallback(() => {
     requestRef.current = null;
+    streamAbort.current?.abort();
     controllerRef.current?.cancel();
     controllerRef.current = null;
     lastSentFocus.current = undefined;
     setCompletedAssistantId(null);
+    calendarAttempt.current = null;
+    setTurns({});
+    setCalendarEnabled(false);
+    setGoalMode(false);
+    lastSentGoalMode.current = false;
+    setSentUserId(undefined);
     clearWaiting();
     clear();
     setFollowing(true);
@@ -305,6 +356,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       active = false;
       const ownedId = requestRef.current;
       requestRef.current = null;
+      streamAbort.current?.abort();
       controllerRef.current?.cancel();
       controllerRef.current = null;
       if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
@@ -345,6 +397,39 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     });
   }, []);
 
+  useEffect(() => {
+    if (!isFocused) return;
+    if (Platform.OS === 'web') {
+      const viewport = window.visualViewport;
+      if (!viewport || navigator.maxTouchPoints === 0) return;
+      const resize = () => {
+        const inset =
+          viewport.scale === 1
+            ? Math.max(
+                0,
+                document.documentElement.clientHeight - viewport.height - viewport.offsetTop,
+              )
+            : 0;
+        setWebKeyboardInset(inset);
+        scrollToEnd();
+      };
+      viewport.addEventListener('resize', resize);
+      viewport.addEventListener('scroll', resize);
+      resize();
+      return () => {
+        viewport.removeEventListener('resize', resize);
+        viewport.removeEventListener('scroll', resize);
+        setWebKeyboardInset(0);
+      };
+    }
+    const show = Keyboard.addListener('keyboardDidShow', scrollToEnd);
+    const hide = Keyboard.addListener('keyboardDidHide', scrollToEnd);
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [isFocused, scrollToEnd]);
+
   const persistDraft = useCallback((value: string) => {
     if (value) {
       saveChatDraft(value).catch(() => undefined);
@@ -375,14 +460,19 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   });
   const voiceActive = dictation.phase !== 'idle' && dictation.phase !== 'consent';
   const voiceSupported = Platform.OS === 'web' || Platform.OS === 'android';
+  const liveCalendar = streamingId ? turns[streamingId]?.calendar : undefined;
+  const showCalendarActivity = liveCalendar && liveCalendar !== 'skipped';
+  const scanning = liveCalendar === 'reading' || liveCalendar === 'organizing';
   const { presence, speakSignal } = useSuiPresence({
     streamingMessage: activeMessage,
     lastAssistant: messages.find((message) => message.id === lastAssistantId),
     waitingPhase:
       phase !== 'thinking'
         ? null
-        : activity?.assistantId === streamingId &&
-            (activity.label === 'chat.activity.goals' || activity.label === 'chat.activity.habits')
+        : scanning ||
+            (activity?.assistantId === streamingId &&
+              (activity.label === 'chat.activity.goals' ||
+                activity.label === 'chat.activity.habits'))
           ? 'remembering'
           : 'thinking',
     overlayVisible,
@@ -392,17 +482,51 @@ export const ChatScreen = ({ navigation, route }: Props) => {
   });
   const openStream = useCallback(
     (payload: PromptMessage[], assistantId: string, focus: ChatFocusOffer | undefined) => {
+      const abort = new AbortController();
+      streamAbort.current = abort;
       const isCurrent = () =>
         requestRef.current === assistantId && useChatStore.getState().streamingId === assistantId;
+      const finishCalendar = () => {
+        updateTurn(assistantId, (turn) =>
+          turn.calendar === 'organizing' ? { ...turn, calendar: 'used' } : turn,
+        );
+      };
+      const fail = (incomplete = false) => {
+        if (!isCurrent()) return;
+        requestRef.current = null;
+        controllerRef.current = null;
+        streamAbort.current = null;
+        clearWaiting();
+        finishCalendar();
+        if (incomplete) updateTurn(assistantId, (turn) => ({ ...turn, incomplete: true }));
+        markError(assistantId);
+      };
       streamChat(
         payload,
         {
           onProposal: (proposal) => {
-            if (isCurrent()) useChatStore.getState().setProposal(assistantId, proposal, owner);
+            if (isCurrent()) {
+              const state = useChatStore.getState();
+              state.setProposal(assistantId, proposal, state.owner ?? owner);
+            }
+          },
+          onReasoning: (delta, part) => {
+            if (!delta || !isCurrent()) return;
+            updateTurn(assistantId, (turn) => {
+              const summary = turn.summary ?? {};
+              return { ...turn, summary: { ...summary, [part]: (summary[part] ?? '') + delta } };
+            });
+            const now = Date.now();
+            if (now - summaryMotionAt.current >= 850) {
+              summaryMotionAt.current = now;
+              setScanSignal((signal) => signal + 1);
+            }
+            scrollToEnd();
           },
           onChunk: (delta) => {
             if (!delta || !isCurrent()) return;
             clearWaiting();
+            finishCalendar();
             appendChunk(assistantId, delta);
             scrollToEnd();
           },
@@ -410,19 +534,17 @@ export const ChatScreen = ({ navigation, route }: Props) => {
             if (!isCurrent()) return;
             requestRef.current = null;
             controllerRef.current = null;
+            streamAbort.current = null;
             clearWaiting();
+            finishCalendar();
             setCompletedAssistantId(assistantId);
             finalizeAssistant(assistantId, focus);
           },
-          onError: () => {
-            if (!isCurrent()) return;
-            requestRef.current = null;
-            controllerRef.current = null;
-            clearWaiting();
-            markError(assistantId);
-          },
+          onError: () => fail(),
+          onIncomplete: () => fail(true),
         },
         PRODUCT_CONFIG.chatPlanProposalsEnabled,
+        abort.signal,
       )
         .then((controller) => {
           if (!isCurrent()) {
@@ -432,14 +554,9 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           controllerRef.current = controller;
           setActivity(null);
         })
-        .catch(() => {
-          if (!isCurrent()) return;
-          requestRef.current = null;
-          clearWaiting();
-          markError(assistantId);
-        });
+        .catch(() => fail());
     },
-    [appendChunk, clearWaiting, finalizeAssistant, markError, scrollToEnd, owner],
+    [appendChunk, clearWaiting, finalizeAssistant, markError, scrollToEnd, owner, updateTurn],
   );
 
   // La ficha se arma al enviar: títulos frescos + momento del día, sin pedir
@@ -465,23 +582,98 @@ export const ChatScreen = ({ navigation, route }: Props) => {
     [goals, habits, localLoaded, locale, streak, user?.displayName],
   );
 
-  const beginRequest = useCallback(
-    (focus?: ChatFocusOffer) => {
-      setCompletedAssistantId(null);
-      const assistantId = startAssistantMessage();
-      requestRef.current = assistantId;
+  const askSui = useCallback(
+    (assistantId: string, focus?: ChatFocusOffer, asGoal = false, availability?: string[]) => {
       const profileCard = buildProfileCard();
       const payload = buildPayload(
         profileCard,
         useChatStore.getState().messages,
         PRODUCT_CONFIG.chatPlanProposalsEnabled,
+        { asGoal, availability },
       );
       setActivity({ assistantId, label: activityForProfile(profileCard) });
-      setFollowing(true);
-      scrollToEnd();
       openStream(payload, assistantId, focus);
     },
-    [startAssistantMessage, buildProfileCard, scrollToEnd, openStream, setFollowing],
+    [buildProfileCard, openStream],
+  );
+
+  const readCalendar = useCallback(async () => {
+    const attempt = calendarAttempt.current;
+    if (!attempt || attempt.waiting) return;
+    attempt.waiting = true;
+    const { id, focus, goalMode: asGoal } = attempt;
+    updateTurn(id, (turn) => ({ ...turn, calendar: 'reading' }));
+    const result = await readForChat?.().catch(() => undefined);
+    if (calendarAttempt.current !== attempt || requestRef.current !== id) return;
+    attempt.waiting = false;
+    if (result?.kind !== 'read') {
+      updateTurn(id, (turn) => ({
+        ...turn,
+        calendar: result?.kind === 'reauth' ? 'reauth' : 'unavailable',
+      }));
+      return;
+    }
+    calendarAttempt.current = null;
+    updateTurn(id, (turn) => ({ ...turn, calendar: 'organizing' }));
+    askSui(id, focus, asGoal, availableToday(result.events));
+  }, [readForChat, askSui, updateTurn]);
+
+  const skipCalendar = useCallback(() => {
+    const attempt = calendarAttempt.current;
+    if (!attempt || requestRef.current !== attempt.id) return;
+    calendarAttempt.current = null;
+    updateTurn(attempt.id, (turn) => ({ ...turn, calendar: 'skipped' }));
+    askSui(attempt.id, attempt.focus, attempt.goalMode);
+  }, [askSui, updateTurn]);
+
+  const connectCalendar = useCallback(async () => {
+    if (calendarConnectRef.current) return;
+    if (!connectGoogleCalendar || !calendarConfigured || !user || user.isAnonymous) {
+      navigation.navigate?.('Connections');
+      return;
+    }
+    calendarConnectRef.current = true;
+    setConnectingCalendar(true);
+    const attempt = calendarAttempt.current;
+    if (attempt) updateTurn(attempt.id, (turn) => ({ ...turn, calendar: 'connecting' }));
+    let connected = false;
+    try {
+      connected = await connectGoogleCalendar().catch(() => false);
+    } finally {
+      calendarConnectRef.current = false;
+      setConnectingCalendar(false);
+      if (attempt && calendarAttempt.current === attempt) {
+        updateTurn(attempt.id, (turn) => ({ ...turn, calendar: connected ? 'ready' : 'reauth' }));
+      }
+    }
+  }, [connectGoogleCalendar, calendarConfigured, navigation, updateTurn, user]);
+
+  const toggleCalendar = useCallback(() => {
+    if (!calendarConnected) {
+      setCalendarEnabled(false);
+      void connectCalendar();
+      return;
+    }
+    setCalendarEnabled((enabled) => !enabled);
+  }, [calendarConnected, connectCalendar]);
+
+  const beginRequest = useCallback(
+    (focus?: ChatFocusOffer, asGoal = false, withCalendar = false) => {
+      setCompletedAssistantId(null);
+      summaryMotionAt.current = -Infinity;
+      setScanSignal(0);
+      const assistantId = startAssistantMessage();
+      requestRef.current = assistantId;
+      setFollowing(true);
+      scrollToEnd();
+      if (withCalendar) {
+        calendarAttempt.current = { id: assistantId, focus, goalMode: asGoal, waiting: false };
+        void readCalendar();
+      } else {
+        askSui(assistantId, focus, asGoal);
+      }
+    },
+    [startAssistantMessage, scrollToEnd, setFollowing, readCalendar, askSui],
   );
 
   const handleSend = useCallback(
@@ -496,29 +688,47 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       }
 
       // Recién acá se vacía el campo: el envío fue aceptado.
-      addUserMessage(text);
+      setSentUserId(addUserMessage(text));
       const focus = text === draft.trim() ? draftFocus.current : undefined;
       lastSentFocus.current = focus;
+      lastSentGoalMode.current = goalMode;
       draftFocus.current = undefined;
       draftRevision.current++;
       setDraft('');
       AsyncStorage.removeItem(CHAT_DRAFT_KEY).catch(() => undefined);
 
-      beginRequest(focus);
+      setCalendarEnabled(false);
+      setGoalMode(false);
+      Keyboard.dismiss();
+      beginRequest(focus, goalMode, calendarEnabled && calendarConnected === true);
     },
-    [busy, crisisConfig, addUserMessage, beginRequest, draft],
+    [
+      busy,
+      crisisConfig,
+      addUserMessage,
+      beginRequest,
+      draft,
+      goalMode,
+      calendarEnabled,
+      calendarConnected,
+    ],
   );
 
   const handleStop = useCallback(() => {
     if (!streamingId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
     requestRef.current = null;
+    streamAbort.current?.abort();
     controllerRef.current?.cancel();
     controllerRef.current = null;
+    calendarAttempt.current = null;
+    updateTurn(streamingId, (turn) =>
+      turn.calendar && turn.calendar !== 'used' ? { ...turn, calendar: 'skipped' } : turn,
+    );
     // Se conserva lo ya escrito: finalizar no borra el texto parcial.
     clearWaiting();
     finalizeAssistant(streamingId);
-  }, [streamingId, clearWaiting, finalizeAssistant]);
+  }, [streamingId, clearWaiting, finalizeAssistant, updateTurn]);
 
   const handleRetry = useCallback(
     (failedAssistantId?: string) => {
@@ -536,9 +746,14 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         : null;
       if (target && target.role === 'assistant') {
         removeMessage(target.id);
+        setTurns((previous) => {
+          const next = { ...previous };
+          delete next[target.id];
+          return next;
+        });
       }
 
-      beginRequest(lastSentFocus.current);
+      beginRequest(lastSentFocus.current, lastSentGoalMode.current);
     },
     [busy, removeMessage, beginRequest],
   );
@@ -559,12 +774,28 @@ export const ChatScreen = ({ navigation, route }: Props) => {
           isLastAssistant={item.role === 'assistant' && item.id === lastAssistantId}
           onRetry={handleRetry}
           compact={width < 480}
-          inFocus={isFocused}
+          inFocus={isFocused && !overlayVisible}
+          entering={item.id === sentUserId}
+          hideWaiting={item.id === streamingId && !!showCalendarActivity}
+          incomplete={turns[item.id]?.incomplete}
+          progress={
+            turns[item.id]?.summary || turns[item.id]?.calendar ? (
+              <ChatTurnActivity
+                activity={turns[item.id]}
+                animated={isFocused && !overlayVisible}
+                onRetryCalendar={readCalendar}
+                onSkipCalendar={skipCalendar}
+                onReconnect={connectCalendar}
+              />
+            ) : undefined
+          }
           avatar={
             item.id === lastAssistantId ? (
               <SuiDock
                 presence={presence}
                 speakSignal={speakSignal}
+                scanSignal={scanSignal}
+                incoming={item.id === streamingId}
                 label={null}
                 showName={false}
                 animated={isFocused && !overlayVisible}
@@ -615,6 +846,13 @@ export const ChatScreen = ({ navigation, route }: Props) => {
       overlayVisible,
       presence,
       speakSignal,
+      scanSignal,
+      turns,
+      sentUserId,
+      showCalendarActivity,
+      readCalendar,
+      skipCalendar,
+      connectCalendar,
       streamingId,
       phase,
       waitingText,
@@ -642,7 +880,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
         styles.safeArea,
         {
           paddingTop: insets.top,
-          paddingBottom: insets.bottom,
+          paddingBottom: Math.max(insets.bottom, webKeyboardInset),
           paddingLeft: insets.left,
           paddingRight: insets.right,
         },
@@ -753,7 +991,11 @@ export const ChatScreen = ({ navigation, route }: Props) => {
                   disabled={voiceActive}
                   accessibilityState={{ disabled: voiceActive }}
                   onPress={() => {
-                    handleDraftChange(suggestion.prompt);
+                    const isIdea = 'goalMode' in suggestion && suggestion.goalMode === true;
+                    setGoalMode(isIdea);
+                    if (!isIdea || !currentDraft.current.trim()) {
+                      handleDraftChange(isIdea ? '' : suggestion.prompt);
+                    }
                     requestAnimationFrame(() => inputRef.current?.focus());
                   }}
                   activeOpacity={0.85}
@@ -776,7 +1018,7 @@ export const ChatScreen = ({ navigation, route }: Props) => {
             <Text style={styles.emptyNote}>{t('chat.localTtl')}</Text>
           </ScrollView>
         ) : (
-          <View style={styles.thread}>
+          <View style={styles.thread} onLayout={scrollToEnd}>
             <FlatList
               testID="chat-messages"
               ref={listRef}
@@ -828,6 +1070,18 @@ export const ChatScreen = ({ navigation, route }: Props) => {
 
         <ChatInput
           busy={busy}
+          goalMode={goalMode}
+          onExitGoal={() => setGoalMode(false)}
+          calendar={
+            readForChat
+              ? {
+                  enabled: calendarEnabled && calendarConnected === true,
+                  needsConnection: !calendarConnected,
+                  connecting: connectingCalendar,
+                  onPress: toggleCalendar,
+                }
+              : undefined
+          }
           text={appendDictation(draft, dictation.preview)}
           voice={
             voiceSupported

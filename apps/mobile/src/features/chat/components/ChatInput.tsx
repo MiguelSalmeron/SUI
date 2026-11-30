@@ -1,12 +1,27 @@
-import { useMemo } from 'react';
-import type { RefObject } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  Animated,
+  Platform,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  type TextStyle,
+} from 'react-native';
 import { Ionicons } from '@/shared/ui/Ionicons';
 import { AppTheme, SPACING, useAppTheme } from '@/shared/theme/theme';
 import { CHAT_CONTENT_WIDTH, MAX_INPUT_CHARS } from '../types/chat';
+import { CalendarIcon } from './ChatTurnActivity';
+import { MOTION } from '@/shared/ui/motion/motionTokens';
+import { useReduceMotion } from '@/shared/ui/motion/useReduceMotion';
 import { useI18n } from '@/shared/i18n/i18n';
 
 export const COUNTER_VISIBLE_AT = 900;
+const webInput: TextStyle & { fieldSizing: string; resize: string } = {
+  fieldSizing: 'content',
+  resize: 'none',
+};
 
 interface Props {
   /** true mientras el asistente responde: el mismo botón pasa a detener. */
@@ -15,6 +30,14 @@ interface Props {
   onChangeText: (text: string) => void;
   onSend: (text: string) => void;
   onStop: () => void;
+  goalMode?: boolean;
+  onExitGoal?: () => void;
+  calendar?: {
+    enabled: boolean;
+    needsConnection: boolean;
+    connecting: boolean;
+    onPress: () => void;
+  };
   inputRef?: RefObject<TextInput | null>;
   voice?: {
     active: boolean;
@@ -34,17 +57,48 @@ interface Props {
  * que podás seguir escribiendo; el vaciado vive en la pantalla, después de
  * pasar la crisis.
  */
-export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef, voice }: Props) => {
+export const ChatInput = ({
+  busy,
+  text,
+  onChangeText,
+  onSend,
+  onStop,
+  inputRef,
+  voice,
+  calendar,
+  goalMode,
+  onExitGoal,
+}: Props) => {
   const theme = useAppTheme();
   const { colors } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { t } = useI18n();
+
+  const reduceMotion = useReduceMotion();
+  const [focused, setFocused] = useState(false);
+  const focus = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion !== false) {
+      focus.setValue(Number(focused));
+      return;
+    }
+    const transition = Animated.timing(focus, {
+      toValue: Number(focused),
+      duration: MOTION.durations.quick,
+      easing: MOTION.easings.decelerate,
+      useNativeDriver: false,
+      isInteraction: false,
+    });
+    transition.start();
+    return () => transition.stop();
+  }, [focus, focused, reduceMotion]);
 
   const trimmedLength = text.trim().length;
   const isStopping = busy;
   // Fijate que en streaming el botón siempre está habilitado como detener,
   // aunque el campo esté vacío: detener no necesita texto.
   const sendDisabled = !isStopping && (trimmedLength === 0 || !!voice?.active);
+  const placeholder = t(goalMode ? 'chat.inputGoalPlaceholder' : 'chat.inputPlaceholder');
   const nearLimit = text.length >= 950;
 
   const submit = () => {
@@ -63,20 +117,79 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef, 
 
   return (
     <View style={styles.wrapper}>
-      <View style={styles.capsule}>
+      {calendar || goalMode ? (
+        <View style={styles.tools}>
+          {calendar ? (
+            <TouchableOpacity
+              style={[styles.tool, calendar.enabled && styles.toolActive]}
+              onPress={calendar.onPress}
+              disabled={busy || calendar.connecting}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: calendar.enabled,
+                disabled: busy || calendar.connecting,
+              }}
+            >
+              <CalendarIcon />
+              <Text style={styles.toolLabel}>
+                {t(
+                  calendar.connecting
+                    ? 'chat.calendar.connecting'
+                    : calendar.enabled
+                      ? 'chat.calendar.enabled'
+                      : calendar.needsConnection
+                        ? 'chat.calendar.connect'
+                        : 'chat.calendar.enable',
+                )}
+              </Text>
+              {calendar.enabled ? (
+                <Ionicons name="checkmark" size={16} color={colors.primary} />
+              ) : null}
+            </TouchableOpacity>
+          ) : null}
+          {goalMode ? (
+            <TouchableOpacity
+              style={styles.tool}
+              onPress={onExitGoal}
+              accessibilityRole="button"
+              accessibilityLabel={t('chat.exitGoal')}
+            >
+              <Text style={styles.toolLabel}>{t('chat.plan.idea')}</Text>
+              <Ionicons name="close" size={16} color={colors.onSurfaceVariant} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+      <Animated.View
+        style={[
+          styles.capsule,
+          {
+            borderColor: focus.interpolate({
+              inputRange: [0, 1],
+              outputRange: [
+                theme.scheme === 'dark' ? colors.outlineVariant : colors.surfaceContainerHigh,
+                colors.primary,
+              ],
+            }),
+          },
+        ]}
+      >
         <TextInput
           ref={inputRef}
-          style={styles.input}
-          placeholder={t('chat.inputPlaceholder')}
+          style={[styles.input, Platform.OS === 'web' && webInput]}
+          placeholder={placeholder}
           placeholderTextColor={colors.onSurfaceVariant}
           value={text}
           onChangeText={onChangeText}
           maxLength={MAX_INPUT_CHARS}
           multiline
+          {...(Platform.OS === 'web' ? { rows: 1 } : {})}
           editable={!voice?.active}
-          accessibilityLabel={t('chat.inputPlaceholder')}
+          accessibilityLabel={placeholder}
           returnKeyType="send"
           blurOnSubmit
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onSubmitEditing={submit}
         />
         {voice ? (
@@ -120,7 +233,7 @@ export const ChatInput = ({ busy, text, onChangeText, onSend, onStop, inputRef, 
             }
           />
         </TouchableOpacity>
-      </View>
+      </Animated.View>
       {voice?.status ? (
         <View style={styles.voiceStatus}>
           <Text accessibilityLiveRegion="polite" style={styles.voiceLabel}>
@@ -160,13 +273,23 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
       paddingTop: SPACING.sm,
       paddingBottom: SPACING.sm,
     },
+    tools: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs, marginBottom: SPACING.xs },
+    tool: {
+      flexDirection: 'row',
+      minHeight: 44,
+      alignItems: 'center',
+      gap: SPACING.xs,
+      borderRadius: 22,
+      paddingHorizontal: SPACING.sm,
+    },
+    toolActive: { backgroundColor: colors.primaryContainer },
+    toolLabel: { ...type.labelMd, color: colors.onSurface },
     capsule: {
       flexDirection: 'row',
       alignItems: 'flex-end',
       gap: SPACING.sm,
       backgroundColor: colors.surfaceContainerLow,
       borderWidth: scheme === 'dark' ? StyleSheet.hairlineWidth : 1,
-      borderColor: scheme === 'dark' ? colors.outlineVariant : colors.surfaceContainerHigh,
       borderRadius: 9999,
       paddingLeft: SPACING.md,
       paddingRight: SPACING.xs,
@@ -175,6 +298,8 @@ const createStyles = ({ colors, type, scheme }: AppTheme) =>
     input: {
       ...type.bodyLg,
       flex: 1,
+      minWidth: 0,
+      minHeight: 44,
       maxHeight: 120,
       paddingVertical: SPACING.sm,
       color: colors.onSurface,

@@ -19,6 +19,7 @@ jest.mock('@/shared/theme/theme', () => ({
     type: { bodyLg: {}, labelXs: {} },
   }),
 }));
+jest.mock('@/shared/ui/motion/useReduceMotion', () => ({ useReduceMotion: () => true }));
 jest.mock('@/shared/ui/Ionicons', () => ({ Ionicons: jest.fn(() => null) }));
 jest.mock('@/shared/i18n/i18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),

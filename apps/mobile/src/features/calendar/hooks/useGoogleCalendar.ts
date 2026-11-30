@@ -28,6 +28,7 @@ import {
   googleCalendarApiConfigured,
   syncGoogleCalendarConnection,
 } from '../services/googleConnectionApi';
+import type { CalendarRead } from '@/shared/infrastructure/calendar/planningCalendar';
 import type { GoogleEvent } from '@/shared/types/models';
 import type { ConnectionProvider, ConnectionStatus } from '@/features/connections/public';
 import { recordTelemetry } from '@/shared/observability/telemetry';
@@ -85,7 +86,9 @@ const isAuthError = (error: unknown): boolean => {
  * tarjeta genérica necesita (último sync, error, aviso de plataforma) está
  * declarado en el contrato.
  */
-export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]> => {
+export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]> & {
+  readForChat: () => Promise<CalendarRead>;
+} => {
   const { t } = useI18n();
   const [owner, setOwner] = useState(auth.currentUser?.uid ?? null);
   const epoch = useRef(0);
@@ -105,6 +108,11 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
     [],
   );
   const inFlightRef = useRef(false);
+  const activeRead = useRef<{
+    uid: string;
+    version: number;
+    promise: Promise<CalendarRead>;
+  } | null>(null);
   const cacheRef = useRef(cache);
   const syncRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
 
@@ -129,57 +137,71 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
     extraParams: calendarPromptParams(),
   });
 
-  const sync = useCallback(async (): Promise<boolean> => {
-    if (inFlightRef.current || !configured) return false;
+  const readForChat = useCallback(async (): Promise<CalendarRead> => {
     const currentUser = auth.currentUser;
-    if (!currentUser || currentUser.isAnonymous) {
-      return false;
-    }
-    inFlightRef.current = true;
-    const startedAt = Date.now();
+    if (!configured || !currentUser || currentUser.isAnonymous) return { kind: 'unavailable' };
     const version = epoch.current;
-    const isCurrent = () => version === epoch.current && auth.currentUser?.uid === currentUser.uid;
-    setStatus('syncing');
-    setError(null);
-    try {
-      const result = await syncGoogleCalendarConnection();
-      if (!isCurrent()) return false;
-      await saveGoogleEventsCache(result.events, result.syncedAt, currentUser.uid);
-      if (!isCurrent()) return false;
-      setCache({ events: result.events, lastSyncedAt: result.syncedAt, ownerUid: currentUser.uid });
-      setConnected(true);
-      setStatus('synced');
-      recordTelemetry(
-        'connection.completed',
-        { provider: 'google_calendar', action: 'sync', result: 'success' },
-        Date.now() - startedAt,
-      );
-      return true;
-    } catch (syncError) {
-      if (!isCurrent()) return false;
-      if (isAuthError(syncError)) {
-        setConnected(false);
-        setStatus('reauthRequired');
-        setError(t('connections.reauthRequired'));
-      } else {
-        setError(getCalendarError(syncError, t));
-        setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'error');
+    const existing = activeRead.current;
+    if (existing?.uid === currentUser.uid && existing.version === version) return existing.promise;
+    if (inFlightRef.current) return { kind: 'unavailable' };
+
+    const promise = (async (): Promise<CalendarRead> => {
+      inFlightRef.current = true;
+      const startedAt = Date.now();
+      const isCurrent = () =>
+        version === epoch.current && auth.currentUser?.uid === currentUser.uid;
+      setStatus('syncing');
+      setError(null);
+      try {
+        const result = await syncGoogleCalendarConnection();
+        if (!isCurrent()) return { kind: 'unavailable' };
+        await saveGoogleEventsCache(result.events, result.syncedAt, currentUser.uid);
+        if (!isCurrent()) return { kind: 'unavailable' };
+        setCache({
+          events: result.events,
+          lastSyncedAt: result.syncedAt,
+          ownerUid: currentUser.uid,
+        });
+        setConnected(true);
+        setStatus('synced');
+        recordTelemetry(
+          'connection.completed',
+          { provider: 'google_calendar', action: 'sync', result: 'success' },
+          Date.now() - startedAt,
+        );
+        return { kind: 'read', events: result.events };
+      } catch (syncError) {
+        if (!isCurrent()) return { kind: 'unavailable' };
+        const needsAuth = isAuthError(syncError);
+        if (needsAuth) {
+          setConnected(false);
+          setStatus('reauthRequired');
+          setError(t('connections.reauthRequired'));
+        } else {
+          setError(getCalendarError(syncError, t));
+          setStatus(cacheRef.current.lastSyncedAt ? 'offline' : 'error');
+        }
+        recordTelemetry(
+          'connection.completed',
+          {
+            provider: 'google_calendar',
+            action: 'sync',
+            result: 'error',
+            reason: errorReason(syncError),
+          },
+          Date.now() - startedAt,
+        );
+        return { kind: needsAuth ? 'reauth' : 'unavailable' };
+      } finally {
+        inFlightRef.current = false;
+        activeRead.current = null;
       }
-      recordTelemetry(
-        'connection.completed',
-        {
-          provider: 'google_calendar',
-          action: 'sync',
-          result: 'error',
-          reason: errorReason(syncError),
-        },
-        Date.now() - startedAt,
-      );
-      return false;
-    } finally {
-      inFlightRef.current = false;
-    }
+    })();
+    activeRead.current = { uid: currentUser.uid, version, promise };
+    return promise;
   }, [configured, t]);
+
+  const sync = useCallback(async () => (await readForChat()).kind === 'read', [readForChat]);
 
   useEffect(() => {
     syncRef.current = sync;
@@ -305,7 +327,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
       if (!isCurrent()) return false;
       setConnected(true);
       inFlightRef.current = false;
-      return sync();
+      return await sync();
     } catch (syncError) {
       if (!isCurrent()) return false;
       if (isAuthError(syncError)) {
@@ -388,6 +410,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
       platformHint,
       connect: connectAndSync,
       sync,
+      readForChat,
       disconnect,
       clearError,
     }),
@@ -401,6 +424,7 @@ export const useGoogleCalendarController = (): ConnectionProvider<GoogleEvent[]>
       platformHint,
       connectAndSync,
       sync,
+      readForChat,
       disconnect,
       clearError,
     ],

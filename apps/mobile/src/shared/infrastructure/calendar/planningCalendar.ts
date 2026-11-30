@@ -1,5 +1,8 @@
 import { createContext, useContext } from 'react';
 import type { GoogleEvent } from '@/shared/types/models';
+export type CalendarRead =
+  { kind: 'read'; events: GoogleEvent[] } | { kind: 'reauth' | 'unavailable' };
+
 export interface PlanningCalendarState {
   data: GoogleEvent[];
   lastSyncedAt: number | null;
@@ -12,6 +15,10 @@ export interface PlanningCalendarState {
     | 'error'
     | 'reauthRequired';
   sync: () => Promise<boolean>;
+  readForChat?: () => Promise<CalendarRead>;
+  connect?: () => Promise<boolean>;
+  connected?: boolean;
+  configured?: boolean;
 }
 export const PlanningCalendarContext = createContext<PlanningCalendarState>({
   data: [],
