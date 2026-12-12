@@ -130,6 +130,42 @@ Usa SUI de forma legal y responsable. Respeta privacidad de otras personas, lím
 
 ---
 
+## Reconocimientos
+
+<div align="center">
+
+SUI nació como proyecto de startup con el apoyo del semillero PIA y del CNIT, y fue finalista de Hackathon Nicaragua · Kronox 2026 representando a la UAM.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logos/hackathon-nicaragua.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logos/hackathon-nicaragua-light.png" />
+    <img src="docs/assets/logos/hackathon-nicaragua-light.png" height="64" alt="Hackathon Nicaragua" />
+  </picture>
+  &nbsp;&nbsp;
+  <img src="docs/assets/logos/kronox-2026.png" height="64" alt="Kronox 2026: 10 años, ¡siempre más allá!" />
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logos/uam-innovacion-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logos/uam-innovacion.png" />
+    <img src="docs/assets/logos/uam-innovacion.png" height="52" alt="UAM, Dirección de Innovación y Emprendimiento" />
+  </picture>
+  &nbsp;&nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logos/academia-innovacion-uam-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logos/academia-innovacion-uam.png" />
+    <img src="docs/assets/logos/academia-innovacion-uam.png" height="60" alt="Academia de Innovación y Emprendimiento" />
+  </picture>
+  &nbsp;&nbsp;
+  <img src="docs/assets/logos/cnit-nicaragua.png" height="72" alt="Centro Nacional de Innovación y Tecnología Francisco El Chele Moreno (CNIT Nicaragua)" />
+</p>
+
+</div>
+
+---
+
 <div align="center">
 
 **SUI** — Cultiva tu vida
