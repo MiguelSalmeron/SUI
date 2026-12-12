@@ -1,5 +1,5 @@
 /**
- * Contrato local de Accountability (Fase 1) — ACCOUNTABILITY_PLAN.md §6.
+ * Contrato local de Accountability (Fase 1).
  *
  * Estado 100% local en la clave independiente `sui-accountability-v1`.
  * Nunca se serializa hacia `sui-productivity-v9`, outbox, resumen ni Firestore.

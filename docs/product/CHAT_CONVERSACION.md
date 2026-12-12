@@ -157,7 +157,7 @@ cápsula.
 ## 7. Prompt para Codex (corte 1)
 
 ```text
-Repo Sui (apps/mobile). Leé AGENTS.md y docs/product/CHAT_CONVERSACION.md. Implementá sólo el corte 1 de ese documento. Comentarios en español con voseo nica. Los textos nuevos de la app van en i18n, en el mismo tuteo que ya usa messages/chat.ts (no en voseo).
+Repo Sui (apps/mobile). Leé docs/reference/developer-guide.md y docs/product/CHAT_CONVERSACION.md. Implementá sólo el corte 1 de ese documento. Comentarios en español con voseo nica. Los textos nuevos de la app van en i18n, en el mismo tuteo que ya usa messages/chat.ts (no en voseo).
 
 NO toques archivos fuera de features/chat, shared/i18n/messages/chat.ts, el mock de tests que haga falta y package.json al instalar expo-clipboard. Está prohibido modificar el rediseño visual ya aplicado (Hoy, Pomodoro, TabNavigator, tema, eas.json) y el proxy. Sin commit.
 
