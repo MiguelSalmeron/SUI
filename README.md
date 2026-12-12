@@ -124,7 +124,7 @@ Usa información según tu contexto y busca ayuda profesional cuando la necesite
 
 ## Licencia y directrices
 
-Consulta [LICENSE](LICENSE) para conocer licencia del proyecto.
+SUI se distribuye bajo la licencia [MIT](LICENSE) © 2026 Miguel Salmerón.
 
 Usa SUI de forma legal y responsable. Respeta privacidad de otras personas, límites del chat y condiciones de servicios conectados. No dependas de la app como único recurso ante una emergencia.
 
@@ -161,6 +161,25 @@ SUI nació como proyecto de startup con el apoyo del semillero PIA y del CNIT, y
   &nbsp;&nbsp;
   <img src="docs/assets/logos/cnit-nicaragua.png" height="72" alt="Centro Nacional de Innovación y Tecnología Francisco El Chele Moreno (CNIT Nicaragua)" />
 </p>
+
+</div>
+
+---
+
+## Autor
+
+<div align="center">
+
+**Miguel Salmerón**
+
+Fundador y desarrollador de SUI · Fundador de LifePlants
+Managua, Nicaragua
+
+[![GitHub](https://img.shields.io/badge/GitHub-MiguelSalmeron-0B132B?style=for-the-badge&logo=github&logoColor=white&labelColor=0B132B&color=E87536)](https://github.com/MiguelSalmeron)
+[![X](https://img.shields.io/badge/X-@xMiguelSalmeron-0B132B?style=for-the-badge&logo=x&logoColor=white&labelColor=0B132B&color=E87536)](https://x.com/xMiguelSalmeron)
+[![Instagram](https://img.shields.io/badge/Instagram-@miguelsalmeron__-0B132B?style=for-the-badge&logo=instagram&logoColor=white&labelColor=0B132B&color=E87536)](https://instagram.com/miguelsalmeron_)
+
+Hecho con 🧡 en Nicaragua
 
 </div>
 
