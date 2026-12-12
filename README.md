@@ -71,8 +71,8 @@ Al conectar una cuenta puedes sincronizar entre dispositivos y elegir cómo comb
 
 <div align="center">
 
-| Bienvenida | Inicio | Hábitos | Agenda | Chat |
-| :---: | :---: | :---: | :---: | :---: |
+|                                        Bienvenida                                        |                                            Inicio                                             |                                        Hábitos                                        |                                       Agenda                                        |                                             Chat                                             |
+| :--------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------: |
 | <img src="docs/capturas/bienvenida.png" width="160" alt="Bienvenida: Cultiva tu vida" /> | <img src="docs/capturas/inicio.png" width="160" alt="Inicio del sábado con el plan de hoy" /> | <img src="docs/capturas/habitos.png" width="160" alt="Hábitos y constancia de hoy" /> | <img src="docs/capturas/agenda.png" width="160" alt="Agenda del 12 de diciembre" /> | <img src="docs/capturas/chat.jpg" width="160" alt="Chat de Sui revisando Google Calendar" /> |
 
 </div>

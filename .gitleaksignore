@@ -1,0 +1,6 @@
+# Falsos positivos revisados. Cada línea es el fingerprint de UN hallazgo
+# (commit:archivo:regla:línea), así que no silencia la regla en otros lugares.
+#
+# STORAGE_KEY del ritual nocturno: es el nombre de una clave de almacenamiento
+# local, no un secreto. El archivo ya no existe en main.
+d9d22b9b418aa0b5034d67d32903c9f48beb0b5e:apps/mobile/src/features/home/hooks/useNightlyRitual.ts:generic-api-key:24
