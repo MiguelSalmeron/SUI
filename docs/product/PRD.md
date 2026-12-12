@@ -270,7 +270,6 @@ users/{uid}/connections/{provider}  # backend-only
 - [Arquitectura](../explanation/architecture.md)
 - [Privacidad y crisis](../explanation/privacy-and-crisis.md)
 - [Rollout productivo](../how-to/production-rollout.md)
-- [Roadmap](../roadmap.md)
 
 ### Identidad visual privada
 

@@ -388,7 +388,7 @@ Tests nuevos: `useSuiPresence.test.ts`, `SuiAnimatedMark.test.tsx` (extender),
 ## 10. Prompt para Codex (corte 2)
 
 ```text
-Repo Sui (apps/mobile). Leé AGENTS.md, docs/product/CHAT_VIVO.md y
+Repo Sui (apps/mobile). Leé docs/reference/developer-guide.md, docs/product/CHAT_VIVO.md y
 docs/product/CHAT_CONVERSACION.md. Implementá SÓLO el corte 2 de CHAT_VIVO.md:
 "Sui en el hilo". Comentarios en español con voseo nica. Los textos nuevos de la
 app van en i18n con el mismo tuteo que ya usa messages/chat.ts.

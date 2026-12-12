@@ -362,7 +362,7 @@ pero no cubre todo lo que pide la convocatoria.
 
 | Entregable                           | Estado    | Dónde vive hoy                                                                                                                                                                   |
 | ------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Roadmap de la aplicación a 3 años    | Pendiente | [Roadmap operativo](../roadmap.md) cubre el estado actual, no la proyección a 3 años                                                                                             |
+| Roadmap de la aplicación a 3 años    | Pendiente | El roadmap operativo cubre el estado actual, no la proyección a 3 años                                                                                                           |
 | Despliegue                           | Pendiente | Hay config de hosting en `firebase.json`, pero no hay URL pública                                                                                                                |
 | Documento técnico                    | Parcial   | [Arquitectura](../explanation/architecture.md), [guía del desarrollador](../reference/developer-guide.md) y este documento cubren casi todo salvo manual de usuario y evidencias |
 | Roadmap del proyecto a 3 años        | Pendiente | Requiere decisión de negocio, no es tarea de ingeniería                                                                                                                          |
