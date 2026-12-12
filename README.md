@@ -175,6 +175,8 @@ SUI nació como proyecto de startup con el apoyo del semillero PIA y del CNIT, y
 Fundador y desarrollador de SUI · Fundador de LifePlants
 Managua, Nicaragua
 
+SUI fue concebido y desarrollado íntegramente por Miguel Salmerón: producto, arquitectura, app móvil, backend e infraestructura.
+
 [![GitHub](https://img.shields.io/badge/GitHub-MiguelSalmeron-0B132B?style=for-the-badge&logo=github&logoColor=white&labelColor=0B132B&color=E87536)](https://github.com/MiguelSalmeron)
 [![X](https://img.shields.io/badge/X-@xMiguelSalmeron-0B132B?style=for-the-badge&logo=x&logoColor=white&labelColor=0B132B&color=E87536)](https://x.com/xMiguelSalmeron)
 [![Instagram](https://img.shields.io/badge/Instagram-@miguelsalmeron__-0B132B?style=for-the-badge&logo=instagram&logoColor=white&labelColor=0B132B&color=E87536)](https://instagram.com/miguelsalmeron_)
